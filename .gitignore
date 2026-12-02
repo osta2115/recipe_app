@@ -34,3 +34,6 @@ build/
 
 ### Code reviews (/review) ###
 reviews/
+
+### Secrets ###
+.env

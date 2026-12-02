@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: recipe_app
+      POSTGRES_USER: recipe_app
+      POSTGRES_PASSWORD: recipe_app
+    ports:
+      - '15432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql
+
+volumes:
+  postgres-data:

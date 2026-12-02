@@ -1,3 +1,16 @@
 spring:
   application:
     name: recipe-app
+  # Bez compose.yaml (spring-boot-docker-compose) połączenie z bazą trzeba podać ręcznie.
+  # Sterownik (org.postgresql.Driver) Spring Boot wykrywa sam na podstawie URL-a.
+  # datasource:
+  #   url: jdbc:postgresql://localhost:15432/recipe_app
+  #   username: recipe_app
+  #   password: recipe_app
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+    open-in-view: false
