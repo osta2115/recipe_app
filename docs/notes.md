@@ -1,0 +1,104 @@
+# Notatki – czego się nauczyłem
+
+Notatki do nauki: jak coś działa, pułapki, na które trafiłem, i dlaczego zrobiliśmy coś tak, a nie inaczej. Decyzje projektowe są w `plan.md`, tutaj jest „wiedza ogólna”.
+
+## Spis treści
+
+- [Spring Boot + Docker Compose](#spring-boot--docker-compose)
+- [Maven: wersje zależności i BOM](#maven-wersje-zależności-i-bom)
+- [Testcontainers](#testcontainers)
+
+---
+
+## Spring Boot + Docker Compose
+
+*(2026-12-02, zadanie 0.3a)*
+
+**Jak działa `spring-boot-docker-compose`:**
+
+1. Przy starcie aplikacji szuka `compose.yaml` w katalogu roboczym.
+2. Robi `docker compose up` i czeka, aż kontener przyjmuje połączenia (healthcheck niepotrzebny).
+3. Rozpoznaje serwis po **nazwie obrazu** (`postgres` → PostgreSQL), czyta zmienne `POSTGRES_USER/PASSWORD/DB` i zmapowany port.
+4. Tworzy bean `JdbcConnectionDetails` → nie trzeba `spring.datasource.*` w `application.yml`.
+5. Przy zamknięciu aplikacji robi `stop` (nie `down`) – kontener i dane zostają.
+
+**`ConnectionDetails` ma pierwszeństwo przed `spring.datasource.*`** – nawet jak w yml są wpisane dane połączenia, wygrywa compose (i analogicznie `@ServiceConnection` w testach).
+
+**W testach moduł jest domyślnie wyłączony** (`spring.docker.compose.skip.in-tests=true`) – testy biorą bazę z Testcontainers.
+
+**Zależność jako `<optional>true</optional>`** – nie trafia do spakowanego jara, więc działa tylko w dev.
+
+**Port:** `'5432'` (sam port kontenera) → losowy port na hoście, Spring i tak go odczyta. `'15432:5432'` → stały adres dla IDE i brak konfliktu z lokalnym Postgresem.
+
+**PostgreSQL 18 – inna ścieżka wolumenu:** od obrazu `postgres:18` montuje się `/var/lib/postgresql`, a nie `/var/lib/postgresql/data` (jak w starszych wersjach i większości tutoriali).
+
+**Klucz `version:` w compose jest przestarzały** – nie wpisywać.
+
+**Aplikacja startuje i od razu się zamyka?** Bez startera web (Tomcata) nic nie trzyma JVM przy życiu – `main` się kończy, Spring zamyka kontekst. To nie błąd.
+
+---
+
+## Maven: wersje zależności i BOM
+
+*(2026-12-02)*
+
+**Zasada: zależnościom zarządzanym przez Spring Boot nie podaje się wersji.** BOM (Bill of Materials) w `spring-boot-starter-parent` dobiera zgodne wersje. Wersję podaje się tylko bibliotekom spoza BOM-u.
+
+**Pułapka, na którą trafiłem:** ręcznie wpisałem `flyway-database-postgresql` 13.13.0, a Boot dociągnął `flyway-core` 12.11.0. Efekt przy starcie:
+
+```
+An attempt was made to call a method that does not exist...
+PostgreSQLConnection.updateOriginalState()
+```
+
+Objaw „metoda nie istnieje” / `NoSuchMethodError` = prawie zawsze **dwie niezgodne wersje bibliotek na classpath**.
+
+**Jak sprawdzić wersje:**
+
+```bash
+./mvnw -q dependency:tree -Dincludes=org.flywaydb
+```
+
+**Scope `runtime` dla sterownika JDBC** – kod nie powinien kompilować się przeciwko klasom sterownika, potrzebne są dopiero w czasie działania.
+
+---
+
+## Testcontainers
+
+*(2026-12-02)*
+
+**`@ServiceConnection`** – Spring odczytuje z kontenera URL/user/hasło i tworzy `ConnectionDetails` (ten sam mechanizm co docker-compose). W testach zero `spring.datasource.*`.
+
+**Testcontainers 2.x – zmiany nazw:**
+
+- artefakt `org.testcontainers:testcontainers-postgresql` (dawniej `postgresql`),
+- klasa `org.testcontainers.postgresql.PostgreSQLContainer` bez generyka; stara `org.testcontainers.containers.PostgreSQLContainer<?>` jest deprecated (IntelliJ potrafi ją podpowiedzieć przy auto-imporcie).
+
+**Kontener jako zwykły `@Bean` = jeden kontener na kontekst Springa, nie na JVM.**
+Spring cache'uje konteksty testowe po konfiguracji: `@SpringBootTest`, `@DataJpaTest`, test z innym `@MockitoBean` / profilem → osobne konteksty → osobne kontenery. Konteksty z cache'u żyją do końca JVM, więc kontenery działają równolegle.
+
+**Pułapka z `@Testcontainers` + `@Container static` (JUnit):**
+rozszerzenie JUnita startuje i zatrzymuje kontener **per klasa testowa**, nawet gdy pole jest w abstrakcyjnej klasie bazowej. Druga klasa dostaje nowy kontener na innym porcie, a Spring bierze z cache'u kontekst wskazujący na stary port → błędy połączenia.
+
+**Singleton container (to, co mamy w `TestcontainersConfiguration`):**
+
+- kontener w polu `private static final`, startowany w bloku `static` – raz na JVM, bez `@Container`/`@Testcontainers`,
+- `@Bean @ServiceConnection` **zwraca to pole** zamiast tworzyć nowy kontener → każdy kontekst dostaje ten sam kontener,
+- **`@Bean(destroyMethod = "")`** – Spring sam wykrywa `close()` (kontener jest `AutoCloseable`) i wywołałby ją przy zamknięciu kontekstu (`@DirtiesContext`, wyrzucenie z cache'u), zabijając kontener innym kontekstom. Pusty `destroyMethod` to wyłącza,
+- sprząta Ryuk (niżej).
+
+**`withReuse(true)` to coś innego** – zachowuje kontener między *uruchomieniami* JVM, wymaga `~/.testcontainers.properties`. Wygodne lokalnie, nie do CI.
+
+**Alternatywa: `@ImportTestcontainers`** (Spring Boot) – statyczne pola z `@ServiceConnection` w osobnej klasie/interfejsie. Nie sprawdzone, jak Boot 4 obsługuje ich zatrzymywanie.
+
+### Ryuk
+
+Pomocniczy kontener (`testcontainers/ryuk`), który Testcontainers uruchamia automatycznie przy pierwszym kontenerze – „sprzątacz”.
+
+1. JVM trzyma z nim otwarte połączenie TCP.
+2. Każdy kontener z testów dostaje etykietę z ID sesji.
+3. Gdy połączenie zniknie (koniec testów, ale też `kill -9`, crash, przerwanie testów w IDE), Ryuk po kilku sekundach usuwa wszystkie kontenery/sieci/wolumeny z tą etykietą – i siebie.
+
+Dzięki niemu singleton container (na którym nikt nie woła `stop()`) nie zostaje osierocony w Dockerze. W CI bez uprawnień do socketu Dockera wyłącza się go `TESTCONTAINERS_RYUK_DISABLED=true` – wtedy sprzątanie po swojej stronie.
+
+**Ostrzeżenie `A Java agent has been loaded dynamically`** – Mockito ładuje agenta w trakcie testów, nowe JDK o tym ostrzegają. W przyszłych JDK trzeba będzie podpiąć agenta jawnie (Surefire `argLine`).

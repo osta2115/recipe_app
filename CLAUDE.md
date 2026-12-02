@@ -50,12 +50,14 @@ Na koniec zawsze:
 
 - `docs/plan.md` — cel, zakres i podjęte decyzje (źródło prawdy o tym, *co* budujemy).
 - `docs/backlog.md` — lista zadań i pomysłów z priorytetami (*co dalej* i *w jakiej kolejności*).
+- `docs/notes.md` — notatki do nauki: jak coś działa, pułapki, wyjaśnienia z rozmów (*wiedza*, nie decyzje). Obsługuje je skill `/notes`: wyjaśnienie warte zapamiętania → zapytaj, czy dopisać; zapis tylko za zgodą autora.
 - `reviews/` — zapisane code review (gitignored).
 
 ## Role (skille)
 
 - `/review` — mentorski code review ostatniego commita lub klasy (nie edytuje kodu).
 - `/plan-app` — praca nad planem i backlogiem: priorytety, zmiany założeń, nowe pomysły.
+- `/notes` — dopisywanie notatek do nauki w `docs/notes.md` (propozycja → zapis po akceptacji).
 
 ## Plan aplikacji
 
