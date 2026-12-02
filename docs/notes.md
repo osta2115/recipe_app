@@ -30,6 +30,12 @@ Notatki do nauki: jak coś działa, pułapki, na które trafiłem, i dlaczego zr
 
 **Port:** `'5432'` (sam port kontenera) → losowy port na hoście, Spring i tak go odczyta. `'15432:5432'` → stały adres dla IDE i brak konfliktu z lokalnym Postgresem.
 
+**Port bez adresu = otwarty na całą sieć.** `'15432:5432'` to skrót od `0.0.0.0:15432:5432`, czyli nasłuchiwanie na wszystkich interfejsach, także na Wi-Fi. Każdy w tej samej sieci (kawiarnia, hotel, firma) może się połączyć z bazą, a hasło dev jest jawne w repo. Pełny format to `adres_hosta:port_hosta:port_kontenera`, a `127.0.0.1:15432:5432` ogranicza dostęp do własnego komputera.
+
+- **Linux:** Docker dopisuje własne reguły iptables, które omijają `ufw`. Firewall „włączony”, a port i tak otwarty.
+- **Produkcja:** baza nie publikuje portu na hosta w ogóle. Backend łączy się z nią po nazwie serwisu przez wewnętrzną sieć Dockera.
+- Testcontainers tego nie dotyczy, bo mapuje porty po swojemu, na losowy port.
+
 **PostgreSQL 18 – inna ścieżka wolumenu:** od obrazu `postgres:18` montuje się `/var/lib/postgresql`, a nie `/var/lib/postgresql/data` (jak w starszych wersjach i większości tutoriali).
 
 **Klucz `version:` w compose jest przestarzały** – nie wpisywać.
