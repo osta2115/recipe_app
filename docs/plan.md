@@ -1,6 +1,6 @@
 # Plan aplikacji – wsparcie gotowania i żywienia
 
-Status: WERSJA ROBOCZA – dokument będzie modyfikowany w trakcie rozmowy.
+Status: dokument żywy – aktualizowany wraz z kolejnymi decyzjami.
 
 Ten dokument opisuje cel, zakres i podjęte decyzje. Zadania, priorytety i pomysły „na przyszłość” są zebrane w `docs/backlog.md`.
 
@@ -15,61 +15,53 @@ Aplikacja webowa wspierająca użytkownika w:
 
 ## 2. Stack technologiczny (ustalony)
 
-- Backend: Java + Spring (Spring Boot, prawdopodobnie Spring Security, Spring Data JPA)
+- Backend: Java 25 + Spring Boot 4 (Spring Security, Spring Data JPA, Flyway)
 - Baza danych: PostgreSQL
 - Frontend: Angular (na razie odłożony na później)
 - Konteneryzacja: Docker (backend + baza, docelowo pełne środowisko)
 - Docelowo: hosting publiczny (aplikacja ma być kiedyś wystawiona na świat) → wymóg dbania o bezpieczeństwo od początku
 
-## 3. Zakres funkcjonalny (do doprecyzowania)
+## 3. Zakres funkcjonalny
 
 ### 3.1 Konta użytkowników
 
 - rejestracja, logowanie, dane per użytkownik
-- *(otwarte pytania poniżej w sekcji 5)*
+- szczegóły: sekcja 6 „Uwierzytelnianie”, „Użytkownicy i role”
 
 ### 3.2 Przepisy
 
 - przechowywanie przepisów
-- wartości odżywcze na porcję: kalorie, białko, węglowodany, tłuszcze (+ ewentualnie inne, do ustalenia)
-- *(otwarte pytania poniżej)*
+- wartości odżywcze na porcję: kalorie, białko, węglowodany, tłuszcze (na MVP tylko te 4; rozszerzenie – backlog `Later`)
+- szczegóły: sekcja 6 „Przepisy i porcje”, „Wartości odżywcze – zakres”
 
 ### 3.3 Planowanie tygodniowe
 
 - układanie planu posiłków dzień po dniu, z porami i liczbą posiłków
-- *(otwarte pytania poniżej)*
+- szczegóły: sekcja 6 „Plan tygodniowy – struktura”
 
 ### 3.4 Lista zakupów
 
 - generowanie zbiorczej listy zakupów na podstawie planu tygodnia (np. 7 dni x 3 posiłki = 21 posiłków → wspólna lista)
-- *(otwarte pytania poniżej)*
+- szczegóły: sekcja 6 „Lista zakupów”, „Jednostki i przeliczanie”
 
 ### 3.5 Integracja z zewnętrznym API danych żywieniowych
 
 - potrzeba źródła danych o wartościach odżywczych surowych składników (np. mięso na 100g → kcal, białko itd.)
-- kandydaci do sprawdzenia: USDA FoodData Central, Open Food Facts, Edamam, Spoonacular (do zweryfikowania pod kątem licencji, limitów, jakości danych – patrz sekcja otwarte
-  pytania)
+- wybrane: USDA FoodData Central – patrz sekcja 6 „Dane żywieniowe / API”; rozważani też: Open Food Facts, Edamam, Spoonacular
 
 ## 4. Bezpieczeństwo (do doprecyzowania)
 
 - uwierzytelnianie i autoryzacja (Spring Security) – mechanizm ustalony, patrz sekcja 6 „Uwierzytelnianie"
-- hashowanie haseł
+- hashowanie haseł – `DelegatingPasswordEncoder` (bcrypt), patrz sekcja 6 „Uwierzytelnianie"
+- ochrona CSRF – `CookieCsrfTokenRepository`, patrz sekcja 6 „Uwierzytelnianie"
 - ochrona przed typowymi podatnościami (OWASP Top 10)
-- zarządzanie sekretami (klucze API, dane dostępowe do bazy) – nie w repo
-- HTTPS na produkcji
-- *(reszta do ustalenia w dalszej części rozmowy)*
+- zarządzanie sekretami (klucze API, dane dostępowe do bazy) – nie w repo: zmienne środowiskowe, `.env` w `.gitignore`, patrz sekcja 6 „Baza danych i migracje"
+- HTTPS na produkcji – na reverse proxy, etap wdrażania (backlog)
+- *(reszta do ustalenia: m.in. ochrona logowania przed brute force – backlog `Next`, walidacja wejścia, nagłówki bezpieczeństwa)*
 
 ## 5. Status ustaleń ogólnych
 
-Wszystkie kluczowe pytania na poziomie planu ogólnego zostały rozstrzygnięte – patrz sekcja 6 „Decyzje podjęte". Poniżej tylko to, co świadomie zostaje na kolejną, bardziej
-techniczną sesję (nie jest to już „luka" w planie ogólnym, tylko naturalne przejście do kolejnego etapu):
-
-- [x] Architektura backendu – struktura pakietów/warstw, podejście (np. warstwowe vs. modularne/feature-based). → rozstrzygnięte, patrz sekcja 6 „Architektura backendu".
-- [x] Model encji / danych – konkretne tabele, pola, relacje (User, Recipe, Ingredient, WeeklyPlan, DayPlan, Meal, ShoppingList, ShoppingListItem itd.). → szkic
-  w sekcji 6 „Model danych (szkic)"; szczegóły kolumn – w migracjach przy każdym module.
-- [x] **Nowo zidentyfikowane w trakcie przeglądu:** (→ rozstrzygnięte, patrz sekcja 6 „Dane żywieniowe / API") sposób powiązania składnika w przepisie ze słownikiem/danymi USDA FoodData Central – czy użytkownik wybiera składnik z wcześniej
-  zsynchronizowanej lokalnej listy (wyszukiwarka/autouzupełnianie), czy USDA jest odpytywane na żywo przy dodawaniu przepisu. Ma to wpływ na wydajność, spójność nazw składników
-  oraz poprawność agregacji na liście zakupów (żeby ten sam składnik z różnych przepisów był rozpoznawany jako jedna pozycja).
+Wszystkie pytania planu ogólnego i sesji technicznej rozstrzygnięte – patrz sekcja 6 „Decyzje podjęte".
 
 ## 6. Decyzje podjęte
 
@@ -118,6 +110,9 @@ techniczną sesję (nie jest to już „luka" w planie ogólnym, tylko naturalne
   W dev dane bazy pochodzą z lokalnego `compose.yaml` (jawne hasła dev, tylko lokalnie).
 - W dev baza uruchamiana automatycznie przez moduł `spring-boot-docker-compose` (start aplikacji podnosi kontener i konfiguruje połączenie; zależność tylko na czas
   developmentu). Serwis backendu w `compose.yaml` – pod osobnym profilem compose, żeby przy starcie z IDE nie uruchamiać drugiej kopii aplikacji.
+- Open Session In View wyłączone (`spring.jpa.open-in-view: false`) – sesja Hibernate i dostęp do bazy kończą się w warstwie serwisu; dane potrzebne w odpowiedzi API
+  ładowane jawnie (DTO, fetch join), bez leniwego doładowywania w kontrolerze.
+- Odrzucona alternatywa: domyślne OSIV włączone – maskuje problemy z lazy loadingiem (N+1, zapytania poza transakcją) i trzyma połączenie z bazą do końca żądania HTTP.
 - Odrzucona alternatywa: Liquibase – więcej ceremonii, a niezależność od silnika bazy nie jest potrzebna (PostgreSQL ustalony).
 - Odrzucona alternatywa: `ddl-auto=update` – niekontrolowane zmiany schematu, nie do użycia na produkcji.
 - Odrzucona alternatywa: ręczne uruchamianie kontenera z bazą przed startem aplikacji – działa, ale wymaga pamiętania o kolejności i dublowania danych połączenia.
@@ -133,7 +128,7 @@ techniczną sesję (nie jest to już „luka" w planie ogólnym, tylko naturalne
 
 - Role: `USER`, `ADMIN` (na start; ewentualne dalsze role – do rozważenia w przyszłości).
 - Admin może dodawać przepisy „bazowe/oficjalne" aplikacji.
-- Zwykły user może dodawać własne przepisy i decydować o ich widoczności: `PRIVATE` (tylko dla niego) lub `GLOBAL/PUBLIC` (widoczne dla wszystkich).
+- Zwykły user może dodawać własne przepisy i decydować o ich widoczności: `PRIVATE` (tylko dla niego) lub `PUBLIC` (widoczne dla wszystkich).
 - Przy przepisie zawsze widoczna informacja o autorze / pochodzeniu (oficjalny vs. dodany przez użytkownika X).
 
 ### Przepisy i porcje
@@ -256,11 +251,11 @@ Ustalona kolejność (zgodna z naturalnymi zależnościami między modułami):
 
 1. Użytkownicy i autentykacja (rejestracja, logowanie, role USER/ADMIN)
 2. Słownik składników + integracja z USDA FoodData Central
-3. Przepisy (CRUD, widoczność PRIVATE/GLOBAL, przeliczanie wartości odżywczych na podstawie składników i base_servings)
+3. Przepisy (CRUD, widoczność `PRIVATE`/`PUBLIC`, przeliczanie wartości odżywczych na podstawie składników i base_servings)
 4. Plan tygodniowy (dni + posiłki, struktura sztywna w UI / elastyczna w modelu danych)
 5. Generowanie listy zakupów (agregacja składników z planu tygodnia, odznaczanie kupionych pozycji)
 
-## 8. Historia zmian
+## 7. Historia zmian
 
 - v0.1 – utworzenie dokumentu na podstawie wstępnego opisu pomysłu.
 - v0.2 – ustalenia dot. ról/widoczności przepisów, modelu porcji i przeliczania składników, decyzja o integracji API składników już w MVP.
@@ -286,4 +281,6 @@ Ustalona kolejność (zgodna z naturalnymi zależnościami między modułami):
   w górę na liście zakupów.
 - v0.16 – szkic modelu danych: encje per moduł, relacje i kierunki referencji; plan tygodniowy dla tygodnia kalendarzowego, `displayName` jako publiczna informacja o autorze,
   flaga `official` ustawiana przez admina, lista zakupów jako snapshot.
+- v0.17 – wyłączenie Open Session In View (`spring.jpa.open-in-view: false`).
+- v0.18 – porządki: usunięcie nieaktualnych znaczników „do doprecyzowania” / „otwarte pytania” w sekcjach 2–5, odnośniki do decyzji z sekcji 6, ujednolicenie widoczności przepisu do `PRIVATE`/`PUBLIC`, poprawa numeracji sekcji.
 

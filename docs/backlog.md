@@ -13,11 +13,12 @@ Kolejność zgodna z „Kolejnością budowy backendu” z planu.
 |---|---------|--------|-------|
 | 0.1 | Architektura backendu – struktura pakietów/warstw (warstwowa vs feature-based) | done | feature-based, referencje między modułami przez ID – plan, sekcja 6 |
 | 0.2 | Model encji / danych (User, Recipe, Ingredient, WeeklyPlan, DayPlan, Meal, ShoppingList, ShoppingListItem…) | done | szkic – plan, sekcja 6 „Model danych (szkic)”; kolumny w migracjach per moduł |
-| 0.3 | `docker-compose`: backend + PostgreSQL do lokalnego developmentu | todo | compose z PostgreSQL + JPA, Flyway, `spring-boot-docker-compose`, Testcontainers, pierwsza migracja, zielony `./mvnw verify` |
-| 1 | Użytkownicy i autentykacja: rejestracja, logowanie, role `USER`/`ADMIN` | todo | do ustalenia: czy `displayName` ma być unikalny |
+| 0.3a | Infrastruktura bazy: PostgreSQL w `compose.yaml`, JPA, Flyway (`ddl-auto=validate`), `spring-boot-docker-compose`, Testcontainers | done | bez migracji (pierwsza powstaje w module 1); `open-in-view: false`; zielony `./mvnw verify` |
+| 0.3b | Backend w `compose.yaml` pod osobnym profilem compose | todo | do wyboru: obraz z Dockerfile vs Buildpacks (`spring-boot:build-image`); może poczekać do po module 1 |
+| 1 | Użytkownicy i autentykacja: rejestracja, logowanie, role `USER`/`ADMIN` | todo | pierwsza migracja `V1__create_users.sql`; do ustalenia: czy `displayName` ma być unikalny |
 | 2a | Decyzja: powiązanie składnika z USDA FDC (lokalna zsynchronizowana lista vs zapytania na żywo) | done | lokalny słownik, import + ponowny import na żądanie admina, wyselekcjonowana lista z ręcznym mapowaniem PL → `fdcId` – plan, sekcja 6 |
 | 2b | Słownik składników + integracja z USDA FoodData Central | todo | |
-| 3 | Przepisy: CRUD, widoczność `PRIVATE`/`GLOBAL`, wartości odżywcze z gramatury i `base_servings`, przeliczanie porcji | todo | do ustalenia (z modułem 4): co z przepisem użytym w czyimś planie, gdy autor go usunie lub zmieni na `PRIVATE` (blokada / soft delete / posiłek traci przepis) |
+| 3 | Przepisy: CRUD, widoczność `PRIVATE`/`PUBLIC`, wartości odżywcze z gramatury i `base_servings`, przeliczanie porcji | todo | do ustalenia (z modułem 4): co z przepisem użytym w czyimś planie, gdy autor go usunie lub zmieni na `PRIVATE` (blokada / soft delete / posiłek traci przepis) |
 | 4 | Plan tygodniowy: dni + posiłki (sztywna struktura w UI, per-dzień w modelu) | todo | tydzień kalendarzowy; do ustalenia: usunięty / ukryty przepis w planie (patrz 3) |
 | 5 | Lista zakupów: agregacja składników z planu tygodnia, jednostki g/ml/szt, trwałe odznaczanie „kupione” | todo | do ustalenia: ponowne generowanie listy po zmianie planu – czy zachowywać `checked` dla składników nadal obecnych na liście |
 
