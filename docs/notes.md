@@ -86,16 +86,38 @@ Spring cache'uje konteksty testowe po konfiguracji: `@SpringBootTest`, `@DataJpa
 **Pułapka z `@Testcontainers` + `@Container static` (JUnit):**
 rozszerzenie JUnita startuje i zatrzymuje kontener **per klasa testowa**, nawet gdy pole jest w abstrakcyjnej klasie bazowej. Druga klasa dostaje nowy kontener na innym porcie, a Spring bierze z cache'u kontekst wskazujący na stary port → błędy połączenia.
 
-**Singleton container (to, co mamy w `TestcontainersConfiguration`):**
+**Singleton container – pierwsza wersja (`TestcontainersConfiguration`, commit `92ffc3d`) – ❌ błędna:**
 
 - kontener w polu `private static final`, startowany w bloku `static` – raz na JVM, bez `@Container`/`@Testcontainers`,
 - `@Bean @ServiceConnection` **zwraca to pole** zamiast tworzyć nowy kontener → każdy kontekst dostaje ten sam kontener,
 - **`@Bean(destroyMethod = "")`** – Spring sam wykrywa `close()` (kontener jest `AutoCloseable`) i wywołałby ją przy zamknięciu kontekstu (`@DirtiesContext`, wyrzucenie z cache'u), zabijając kontener innym kontekstom. Pusty `destroyMethod` to wyłącza,
+  ❌ *Nieprawda w Spring Boot 4.2. Kontener i tak jest zamykany, patrz porównanie niżej.*
 - sprząta Ryuk (niżej).
+
+**Singleton container – wersja poprawna (`PostgresTestcontainer`):**
+
+- interfejs ze statycznym polem `@ServiceConnection`; kontener startuje w inicjalizatorze pola (prywatna metoda statyczna), raz na JVM,
+- test podłącza bazę przez `implements PostgresTestcontainer`, nie przez `@Import`,
+- Spring Boot (`ServiceConnectionContextCustomizerFactory`) przeszukuje pola klasy testowej, jej nadklas i interfejsów, i rejestruje tylko beany `ConnectionDetails`. Kontener **nie jest beanem**, więc żaden kontekst go nie zamknie.
+
+**Porównanie:**
+
+| | Pierwsza wersja (`TestcontainersConfiguration`) | Wersja poprawna (`PostgresTestcontainer`) |
+|---|---|---|
+| Gdzie kontener | `static` pole w `@TestConfiguration` | `static` pole w interfejsie |
+| Jak trafia do Springa | `@Bean @ServiceConnection` zwraca pole → **kontener jest beanem** | `@ServiceConnection` na polu → tylko beany `ConnectionDetails`, **kontener nie jest beanem** |
+| Podpięcie w teście | `@Import(TestcontainersConfiguration.class)` | `implements PostgresTestcontainer` |
+| Zamknięcie kontekstu (`@DirtiesContext`, cache) | `TestcontainersLifecycleBeanPostProcessor` woła `close()`, mimo `destroyMethod = ""` | nic się nie dzieje, kontener działa dalej |
+| Następny kontekst | `start()` na zatrzymanym obiekcie → **nowy kontener, nowy port**; konteksty z cache'u łączą się ze starym → „connection refused” | ten sam kontener |
+| Test z `@DirtiesContext` porównujący `getContainerId()` | ❌ różne ID | ✅ to samo ID |
+
+**Dlaczego `destroyMethod = ""` nie wystarcza:** wyłącza tylko to, że Spring sam wykrywa `close()` na beanie `AutoCloseable`. Boot ma dodatkowo `TestcontainersLifecycleBeanPostProcessor` (`DestructionAwareBeanPostProcessor`), który zamyka każdy bean `Startable`, gdy jego definicja **nie** ma własnej metody niszczącej, a `""` oznacza właśnie jej brak. Wniosek: kontener, który ma żyć dłużej niż kontekst, nie może być beanem.
+
+**Komentarz w kodzie albo tutorial ≠ faktyczne zachowanie.** Gdy coś zależy od wewnętrznej logiki frameworka, zajrzyj do źródeł: `*-sources.jar` w `~/.m2` (IntelliJ otwiera je sam) albo `javap -c` na klasie.
 
 **`withReuse(true)` to coś innego** – zachowuje kontener między *uruchomieniami* JVM, wymaga `~/.testcontainers.properties`. Wygodne lokalnie, nie do CI.
 
-**Alternatywa: `@ImportTestcontainers`** (Spring Boot) – statyczne pola z `@ServiceConnection` w osobnej klasie/interfejsie. Nie sprawdzone, jak Boot 4 obsługuje ich zatrzymywanie.
+**Alternatywa: `@ImportTestcontainers`** (Spring Boot) – statyczne pola z `@ServiceConnection` w osobnej klasie/interfejsie. ❌ Nie rozwiązuje problemu z zamykaniem: rejestruje pola jako beany (`TestcontainerFieldBeanDefinition`), więc kontener zostanie zamknięty razem z kontekstem, tak jak w pierwszej wersji.
 
 ### Ryuk
 
