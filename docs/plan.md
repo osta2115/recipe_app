@@ -52,7 +52,7 @@ Aplikacja webowa wspierająca użytkownika w:
 
 ## 4. Bezpieczeństwo (do doprecyzowania)
 
-- uwierzytelnianie i autoryzacja (Spring Security)
+- uwierzytelnianie i autoryzacja (Spring Security) – mechanizm ustalony, patrz sekcja 6 „Uwierzytelnianie"
 - hashowanie haseł
 - ochrona przed typowymi podatnościami (OWASP Top 10)
 - zarządzanie sekretami (klucze API, dane dostępowe do bazy) – nie w repo
@@ -64,13 +64,70 @@ Aplikacja webowa wspierająca użytkownika w:
 Wszystkie kluczowe pytania na poziomie planu ogólnego zostały rozstrzygnięte – patrz sekcja 6 „Decyzje podjęte". Poniżej tylko to, co świadomie zostaje na kolejną, bardziej
 techniczną sesję (nie jest to już „luka" w planie ogólnym, tylko naturalne przejście do kolejnego etapu):
 
-- [ ] Architektura backendu – struktura pakietów/warstw, podejście (np. warstwowe vs. modularne/feature-based).
-- [ ] Model encji / danych – konkretne tabele, pola, relacje (User, Recipe, Ingredient, WeeklyPlan, DayPlan, Meal, ShoppingList, ShoppingListItem itd.).
-- [ ] **Nowo zidentyfikowane w trakcie przeglądu:** sposób powiązania składnika w przepisie ze słownikiem/danymi USDA FoodData Central – czy użytkownik wybiera składnik z wcześniej
+- [x] Architektura backendu – struktura pakietów/warstw, podejście (np. warstwowe vs. modularne/feature-based). → rozstrzygnięte, patrz sekcja 6 „Architektura backendu".
+- [x] Model encji / danych – konkretne tabele, pola, relacje (User, Recipe, Ingredient, WeeklyPlan, DayPlan, Meal, ShoppingList, ShoppingListItem itd.). → szkic
+  w sekcji 6 „Model danych (szkic)"; szczegóły kolumn – w migracjach przy każdym module.
+- [x] **Nowo zidentyfikowane w trakcie przeglądu:** (→ rozstrzygnięte, patrz sekcja 6 „Dane żywieniowe / API") sposób powiązania składnika w przepisie ze słownikiem/danymi USDA FoodData Central – czy użytkownik wybiera składnik z wcześniej
   zsynchronizowanej lokalnej listy (wyszukiwarka/autouzupełnianie), czy USDA jest odpytywane na żywo przy dodawaniu przepisu. Ma to wpływ na wydajność, spójność nazw składników
   oraz poprawność agregacji na liście zakupów (żeby ten sam składnik z różnych przepisów był rozpoznawany jako jedna pozycja).
 
 ## 6. Decyzje podjęte
+
+### Architektura backendu
+
+- Podział pakietów **feature-based, płasko wewnątrz modułu**: `user`, `ingredient`, `recipe`, `mealplan`, `shoppinglist` + `security` (konfiguracja Spring Security) i `common`
+  (tylko to, co faktycznie wspólne: wyjątki, obsługa błędów, wspólne typy).
+- Enkapsulacja przez widoczność package-private: moduł wystawia na zewnątrz tylko serwis (fasadę) i DTO; encje i repozytoria pozostają wewnątrz modułu.
+- Kierunek zależności zgodny z kolejnością budowy, **bez cykli**: `shoppinglist → mealplan → recipe → ingredient`, wszystkie mogą zależeć od `user`.
+- Relacje JPA tylko wewnątrz modułu (np. `Recipe → RecipeIngredient`); **między modułami referencja przez ID** (np. `Long ingredientId`). Zapytania łączące dane z kilku modułów
+  (np. agregacja listy zakupów) – przez join po encjach bez relacji (Hibernate 6) lub przez serwisy modułów.
+- Moduł, który urośnie (np. `ingredient` z klientem USDA), dzielimy na podpakiety dopiero wtedy, gdy zajdzie potrzeba.
+- Odrzucona alternatywa: architektura warstwowa (`controller/service/repository`) – kod jednej funkcji rozrzucony po pakietach, brak możliwości pilnowania granic modułów.
+- Odrzucona alternatywa: feature-based z warstwami wewnątrz modułu (styl heksagonalny/DDD) – przerost formy nad treścią przy CRUD-owym MVP, a podpakiety wymuszają `public` i
+  odbierają enkapsulację package-private.
+- Odrzucona alternatywa: `@ManyToOne` między modułami – wygodniejsze, ale encje stają się publicznym API modułu.
+
+### Uwierzytelnianie
+
+- Mechanizm: **sesja + cookie (stateful)**. Cookie sesyjne z flagami `HttpOnly`, `Secure`, `SameSite`.
+- Ochrona CSRF przez `CookieCsrfTokenRepository` (cookie `XSRF-TOKEN` → nagłówek `X-XSRF-TOKEN`, obsługiwane natywnie przez Angulara).
+- Logowanie przez własny endpoint REST z JSON-em (`POST /api/auth/login`, `AuthenticationManager` + jawny zapis kontekstu przez `SecurityContextRepository`), nie `formLogin`.
+- Hasła kodowane przez `DelegatingPasswordEncoder` (domyślnie bcrypt).
+- Sesje przechowywane w pamięci na MVP (jedna instancja); współdzielony magazyn sesji – dopiero na etapie wdrażania (backlog).
+- Brak CORS: w dev proxy Angulara, na produkcji reverse proxy – frontend i API z jednego originu.
+- Rejestracja na MVP: e-mail + hasło, **bez weryfikacji e-maila i resetu hasła** (wymagają wysyłki maili – backlog `Next`).
+- Odrzucona alternatywa: JWT (stateless) – bezpieczna wersja (refresh tokeny, rotacja, unieważnianie, przechowywanie po stronie przeglądarki) jest wyraźnie bardziej złożona przy
+  niewielkim zysku dla SPA z jednym backendem; zostaje w backlogu jako ćwiczenie / na wypadek drugiego klienta.
+- Odrzucona alternatywa (na MVP): zewnętrzny dostawca tożsamości / OAuth2 (Keycloak, Google) – dodatkowa infrastruktura, a plan zakłada własną rejestrację; logowanie przez Google
+  zostaje w backlogu jako ćwiczenie na później.
+
+### Baza danych i migracje
+
+- Schemat bazy zarządzany wyłącznie przez **Flyway** (migracje jako pliki SQL w `db/migration`, np. `V1__create_users.sql`).
+- Zastosowanej migracji nigdy się nie edytuje – każda zmiana schematu to nowy plik migracji.
+- Hibernate w trybie `ddl-auto=validate` – sprawdza przy starcie zgodność encji ze schematem, nie modyfikuje go.
+- **Identyfikatory encji – hybryda:** wewnętrzny klucz główny `Long` (generowany z `SEQUENCE`) używany do kluczy obcych, złączeń i referencji między modułami – nigdy nie
+  wychodzi poza backend. Encje adresowane z API (zasada: „UUID ma to, co ma swój URL” – np. `User`, `Ingredient`, `Recipe`, plan tygodniowy i posiłki, lista zakupów i jej
+  pozycje) mają dodatkowo publiczny identyfikator UUID v7 (kolumna `uuid` typu `uuid`, unikalny indeks, generowany w aplikacji przy tworzeniu encji) – jedyny identyfikator
+  widoczny w API. Tabele czysto wewnętrzne mają tylko `Long`. `equals/hashCode` encji oparte na `uuid`. Zewnętrzne identyfikatory (np. `fdcId` z USDA) – osobne kolumny
+  z ograniczeniem unikalności, nie klucz.
+- Odrzucona alternatywa: tylko `Long` – przewidywalne, wyliczalne ID w publicznym API.
+- Odrzucona alternatywa: tylko UUID (v4/v7) – prostsze (jeden identyfikator), ale większe klucze obce i złączenia; wybrano rozdzielenie identyfikatora wewnętrznego od publicznego.
+- Odrzucona alternatywa: UUID dla wszystkich encji, także wewnętrznych – dodatkowe kolumny i indeksy bez celu.
+- Sekrety (dane dostępowe do bazy na produkcji, klucze API) wyłącznie ze zmiennych środowiskowych: placeholdery `${…}` bez wartości domyślnych, plik `.env` w `.gitignore`.
+  W dev dane bazy pochodzą z lokalnego `compose.yaml` (jawne hasła dev, tylko lokalnie).
+- W dev baza uruchamiana automatycznie przez moduł `spring-boot-docker-compose` (start aplikacji podnosi kontener i konfiguruje połączenie; zależność tylko na czas
+  developmentu). Serwis backendu w `compose.yaml` – pod osobnym profilem compose, żeby przy starcie z IDE nie uruchamiać drugiej kopii aplikacji.
+- Odrzucona alternatywa: Liquibase – więcej ceremonii, a niezależność od silnika bazy nie jest potrzebna (PostgreSQL ustalony).
+- Odrzucona alternatywa: `ddl-auto=update` – niekontrolowane zmiany schematu, nie do użycia na produkcji.
+- Odrzucona alternatywa: ręczne uruchamianie kontenera z bazą przed startem aplikacji – działa, ale wymaga pamiętania o kolejności i dublowania danych połączenia.
+
+### Testy
+
+- Piramida testów: najwięcej testów jednostkowych (JUnit + AssertJ, ewentualnie Mockito) dla logiki domenowej (przeliczanie porcji, wartości odżywcze, agregacja listy zakupów);
+  testy slice (`@DataJpaTest` dla repozytoriów i zapytań, `@WebMvcTest` dla kontrolerów i reguł security); nieliczne pełne `@SpringBootTest` dla kluczowych scenariuszy.
+- Testy z bazą na prawdziwym PostgreSQL przez **Testcontainers** (`@ServiceConnection`), z kontenerem współdzielonym między testami (start raz na przebieg).
+- Odrzucona alternatywa: H2 in-memory – inna baza niż produkcyjna (dialekt, typy, ograniczenia), ryzyko niekompatybilności z migracjami pisanymi pod PostgreSQL.
 
 ### Użytkownicy i role
 
@@ -92,6 +149,19 @@ techniczną sesję (nie jest to już „luka" w planie ogólnym, tylko naturalne
 - Na start wystarczą generyczne/bazowe składniki (kurczak, ryż, cebula itd.) – bez wsparcia konkretnych produktów markowych/sklepowych na razie (możliwy temat na przyszłość,
   backlog).
 - Wybrane API: **USDA FoodData Central** (darmowe, dobre dane dla generycznych/surowych składników, wystarczające przy braku potrzeby wsparcia produktów markowych).
+- Powiązanie składnika z USDA: **lokalny słownik składników w bazie aplikacji**, bez zapytań do USDA na żywo – użytkownik wybiera składnik wyłącznie z lokalnej listy
+  (wyszukiwarka/autouzupełnianie po bazie aplikacji).
+- Zasilanie słownika: **jednorazowy import + ponowny import na żądanie admina** (upsert po `fdcId`). Dane generycznych składników w USDA zmieniają się rzadko, więc cykliczna
+  synchronizacja nie jest potrzebna. Źródło importu (API czy pliki bulk USDA) – do wyboru przy implementacji modułu 2.
+- Zakres słownika: **wyselekcjonowana lista podstawowych składników** (rząd wielkości 200–300 na start) z **ręcznym mapowaniem polska nazwa → `fdcId`** – rozwiązuje brak
+  polskich nazw w USDA i nie zaśmieca wyszukiwarki tysiącami pozycji.
+- Odrzucona alternatywa: zapytania do USDA na żywo przy dodawaniu przepisu – zależność od dostępności i limitów API, niespójne nazwy, trudniejsza agregacja listy zakupów.
+- Odrzucona alternatywa: codzienna / zaplanowana synchronizacja – ponowne pobieranie praktycznie niezmiennych danych.
+- Odrzucona alternatywa: import całego zbioru USDA z automatycznym tłumaczeniem nazw – wątpliwa jakość tłumaczeń, kolejna integracja.
+- Brakujący składnik na MVP: dodaje go admin (endpoint admina do dodawania i mapowania składników – potrzebny i tak do utrzymania wyselekcjonowanej listy); użytkownik nie ma
+  w aplikacji mechanizmu zgłoszeń (zgłaszanie brakujących składników – backlog `Next`).
+- Odrzucona alternatywa (na MVP): prywatne składniki użytkownika z ręcznie wpisanymi wartościami na 100 g – problem widoczności (publiczny przepis z prywatnym składnikiem
+  innego użytkownika), słabsza jakość danych, trudniejsza agregacja listy zakupów; backlog `Later`.
 
 ### Moderacja przepisów
 
@@ -102,6 +172,10 @@ techniczną sesję (nie jest to już „luka" w planie ogólnym, tylko naturalne
 ### Wartości odżywcze – zakres
 
 - Na MVP śledzimy tylko 4 podstawowe wartości: kcal, białko, węglowodany, tłuszcz. Rozszerzenie o błonnik/cukry/sód/witaminy – backlog na przyszłość.
+- Węglowodany w definicji europejskiej (**bez błonnika**, zgodnie z etykietami w UE): przy imporcie `węglowodany = Carbohydrate, by difference (USDA) − błonnik`.
+- Składnik przechowuje dodatkowo błonnik (potrzebny do przeliczenia; na MVP niewyświetlany, gotowy pod przyszłe rozszerzenie wartości odżywczych).
+- Kalorie przejmowane z USDA bez przeliczania (różnice współczynników USA/UE pomijalne).
+- Odrzucona alternatywa: węglowodany jak w USDA (z błonnikiem) – rozjazd z polskimi etykietami i aplikacjami, szczególnie dla warzyw i strączków.
 
 ### Plan tygodniowy – struktura
 
@@ -117,12 +191,59 @@ techniczną sesję (nie jest to już „luka" w planie ogólnym, tylko naturalne
 
 ### Lista zakupów
 
-- Lista zakupów agreguje te same składniki z różnych przepisów w tygodniu w jedną pozycję (sumowanie w ramach tej samej jednostki, np. cebula z 3 przepisów → jedna suma w gramach).
+- Lista zakupów agreguje te same składniki z różnych przepisów w tygodniu w jedną pozycję: wszystkie wystąpienia składnika przeliczane na gramy, sumowane i prezentowane
+  w jednostce domyślnej składnika (np. jajka 3 szt + 100 g → 250 g → 5 szt) – patrz „Jednostki i przeliczanie".
+- Ilości w sztukach na liście zakupów zaokrąglane w górę (2,4 szt → 3 szt). Zaokrąglenie dotyczy tylko listy zakupów, nie wartości odżywczych.
+- Odrzucona alternatywa: sumowanie tylko w ramach tej samej jednostki (bez przeliczania) – ten sam składnik w różnych jednostkach dawałby kilka pozycji na liście.
 - Backlog na przyszłość: możliwość przełączania widoku listy zakupów między „zsumowany" a „per przepis" (rozbicie z powrotem na to, z jakiego przepisu pochodzi dana pozycja).
 - Jednostki na MVP ograniczone do wagowych/objętościowych/sztukowych: gram (g), mililitr (ml), sztuka (szt). Jednostki „kuchenne" (łyżka, szklanka itp.) świadomie pominięte na
   MVP – ewentualny temat na przyszłość (konwersja jednostek).
 - Lista zakupów ma mechanizm odznaczania pozycji jako „kupione" (checkbox). WAŻNE: stan odznaczenia musi być trwały i przechowywany w backendzie (flaga per pozycja listy, per
   user), a nie tylko lokalnie na froncie – żeby przetrwał zamknięcie aplikacji / zmianę urządzenia. Domyślnie po wygenerowaniu listy wszystkie pozycje są nieodznaczone.
+
+### Jednostki i przeliczanie
+
+- Składnik przechowuje przeliczniki: waga sztuki w gramach (`gramsPerPiece`, opcjonalna), gęstość w g/ml (`gramsPerMl`, opcjonalna) oraz jednostkę domyślną (`defaultUnit`) –
+  używaną na liście zakupów.
+- Dozwolone jednostki składnika w przepisie: g – zawsze; ml – tylko gdy składnik ma gęstość; szt – tylko gdy ma wagę sztuki. Walidacja przy zapisie przepisu.
+- Przeliczniki uzupełniane ręcznie przy mapowaniu wyselekcjonowanej listy składników (pomocniczo: porcje z wagą w USDA, `foodPortions`).
+- Przepis przechowuje ilość w jednostce podanej przez autora; wartości odżywcze liczone jako: ilość × przelicznik → gramy → wartości na 100 g.
+- Waga sztuki to wartość średnia; przy składnikach niejednoznacznych o znaczeniu „sztuki” rozstrzyga nazwa w słowniku (np. „czosnek (ząbek)”).
+- Odrzucona alternatywa: jedna stała jednostka na składnik – zbyt sztywne dla autora przepisu.
+- Odrzucona alternatywa: zapis wszystkich ilości w gramach (ml/szt tylko w UI) – łamie zasadę przechowywania przepisu w formie autora, zaokrąglenia przy odczycie.
+- Odrzucona alternatywa: ml = g dla wszystkich składników i brak wartości odżywczych dla sztuk – duże błędy (olej, miód, mąka), bezużyteczne dla składników liczonych w sztukach.
+
+### Model danych (szkic)
+
+Encje, relacje i kierunki referencji. Pełna lista kolumn powstaje w migracjach przy implementacji każdego modułu. Konwencja: każda encja ma `id: Long` (PK); 🔑 = encja ma też
+publiczny `uuid`; `→ xId` = referencja przez `Long` do innego modułu (w bazie zwykły klucz obcy z ograniczeniem – referencja przez ID dotyczy tylko mapowania JPA).
+
+- **`user`**
+  - 🔑 **User**: `email` (unikalny), `passwordHash`, `role` (`USER`/`ADMIN`, jedna rola na użytkownika), `displayName` (nick podawany przy rejestracji – jedyna publicznie
+    widoczna informacja o autorze; e-mail nigdy nie jest pokazywany publicznie), `createdAt`.
+- **`ingredient`**
+  - 🔑 **Ingredient**: `namePl` (unikalna), `fdcId` (unikalny), `usdaDescription` (oryginalny opis z USDA – do weryfikacji mapowania); wartości na 100 g: `kcal`, `protein`,
+    `carbohydrates` (bez błonnika), `fat`, `fiber`; przeliczniki: `gramsPerPiece`, `gramsPerMl`, `defaultUnit`. Wartości to kopia z importu, aktualizowana przy ponownym imporcie.
+- **`recipe`**
+  - 🔑 **Recipe**: `→ authorId` (User), `title`, `instructions`, `baseServings`, `visibility` (`PRIVATE`/`PUBLIC`), `official` (flaga ustawiana wyłącznie przez `ADMIN`),
+    `createdAt`, `updatedAt`.
+    - 1:N **RecipeIngredient** (bez `uuid` – edytowany razem z przepisem): `amount`, `unit` (`G`/`ML`/`PIECE`), `position`, `→ ingredientId`.
+  - Wartości odżywcze przepisu nie są przechowywane – liczone w locie z `RecipeIngredient` i `Ingredient`.
+- **`mealplan`**
+  - 🔑 **WeeklyPlan**: `→ ownerId`, `weekStart` (poniedziałek konkretnego tygodnia kalendarzowego; unikalne per użytkownik).
+    - 1:7 **DayPlan** (bez `uuid` – adresowany naturalnie przez plan i `dayOfWeek`): `dayOfWeek`.
+      - 1:N 🔑 **Meal**: `name` (pora, np. „śniadanie"), `position`, `→ recipeId` (opcjonalny – pusty slot), `servings` (krok 0,5).
+  - **MealSlotTemplate**: `→ ownerId`, `name`, `position` – struktura posiłków użytkownika, z której powstaje każdy nowy tydzień (każdy dzień dostaje własną kopię w `Meal`).
+- **`shoppinglist`**
+  - 🔑 **ShoppingList**: `→ ownerId`, `→ weeklyPlanId` (jedna lista na plan), `generatedAt`.
+    - 1:N 🔑 **ShoppingListItem**: `→ ingredientId`, `quantity` (w `defaultUnit` składnika, sztuki zaokrąglone w górę), `unit`, `checked`.
+  - Lista zapisana w bazie (snapshot), nie liczona w locie – wynika z trwałego stanu „kupione".
+- Kierunki referencji (bez cykli): `shoppinglist → mealplan → recipe → ingredient`, `shoppinglist → ingredient`, wszystkie moduły → `user`.
+- Plan tygodniowy dotyczy konkretnego tygodnia kalendarzowego (historia planów, planowanie przyszłego tygodnia).
+- Odrzucona alternatywa: plan tygodniowy jako szablon bez dat – brak historii, lista zakupów nie jest przypisana do konkretnego tygodnia.
+- Odrzucona alternatywa: status „oficjalny" wyliczany z roli autora (publiczny + autor ADMIN) – przepis zmieniałby status po utracie roli przez autora, admin nie mógłby dodać
+  zwykłego publicznego przepisu.
+- Odrzucona alternatywa: pokazywanie e-maila (lub jego fragmentu) jako autora przepisu – wyciek danych osobowych.
 
 ### Docker
 
@@ -152,4 +273,17 @@ Ustalona kolejność (zgodna z naturalnymi zależnościami między modułami):
 - v0.7 – domknięcie planu ogólnego: uporządkowanie dokumentu, przeniesienie architektury/modelu encji do zakresu kolejnej sesji, zidentyfikowanie tematu dopasowywania składników do
   USDA FDC jako punktu startowego następnej rozmowy.
 - v0.8 – wydzielenie backlogu (zadania MVP, pomysły „na przyszłość”, priorytety MVP/Next/Later) do osobnego pliku `docs/backlog.md`.
+- v0.9 – decyzja o architekturze backendu: pakiety feature-based (płasko w module), zależności bez cykli, referencje między modułami przez ID.
+- v0.10 – decyzja o uwierzytelnianiu: sesja + cookie z CSRF, logowanie przez endpoint JSON, rejestracja bez weryfikacji e-maila na MVP; JWT i OAuth2 (Google) odłożone jako
+  ćwiczenia.
+- v0.11 – decyzje o bazie i testach: migracje Flyway + `ddl-auto=validate`, sekrety ze zmiennych środowiskowych, baza w dev przez `spring-boot-docker-compose`, piramida testów
+  z Testcontainers.
+- v0.12 – decyzja o identyfikatorach: hybryda – wewnętrzny `Long` (PK, FK, referencje między modułami) + publiczny UUID v7 w kolumnie `uuid` dla encji adresowanych z API.
+- v0.13 – decyzja 2a: lokalny słownik składników zasilany jednorazowym importem z USDA (ponowny import na żądanie admina), wyselekcjonowana lista składników z ręcznym
+  mapowaniem polskich nazw na `fdcId`.
+- v0.14 – węglowodany w definicji UE (bez błonnika, błonnik przechowywany), kalorie z USDA bez przeliczania; brakujące składniki na MVP dodaje admin.
+- v0.15 – jednostki i przeliczanie: przeliczniki per składnik (waga sztuki, gęstość, jednostka domyślna), agregacja listy zakupów po przeliczeniu na gramy, sztuki zaokrąglane
+  w górę na liście zakupów.
+- v0.16 – szkic modelu danych: encje per moduł, relacje i kierunki referencji; plan tygodniowy dla tygodnia kalendarzowego, `displayName` jako publiczna informacja o autorze,
+  flaga `official` ustawiana przez admina, lista zakupów jako snapshot.
 

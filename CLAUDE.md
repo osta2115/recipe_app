@@ -2,6 +2,7 @@
 
 Aplikacja webowa wspierająca gotowanie i żywienie: przepisy z wartościami odżywczymi, tygodniowy plan posiłków, automatyczna lista zakupów, wielu użytkowników.
 Projekt do nauki — autor to programista Java/Spring na poziomie mid+. Rozmawiaj po polsku, zwięźle.
+Skróty: przy pierwszym użyciu skrótu w odpowiedzi podaj w nawiasie jego rozwinięcie, np. „JWT (JSON Web Token)”. Dalej w tej samej odpowiedzi wystarczy sam skrót.
 
 ## Tryb pracy: kod pisze autor
 
