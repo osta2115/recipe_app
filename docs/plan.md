@@ -2,6 +2,8 @@
 
 Status: WERSJA ROBOCZA – dokument będzie modyfikowany w trakcie rozmowy.
 
+Ten dokument opisuje cel, zakres i podjęte decyzje. Zadania, priorytety i pomysły „na przyszłość” są zebrane w `docs/backlog.md`.
+
 ## 1. Cel aplikacji
 
 Aplikacja webowa wspierająca użytkownika w:
@@ -55,7 +57,7 @@ Aplikacja webowa wspierająca użytkownika w:
 - ochrona przed typowymi podatnościami (OWASP Top 10)
 - zarządzanie sekretami (klucze API, dane dostępowe do bazy) – nie w repo
 - HTTPS na produkcji
-- *(reszta do ustalenia w dalszej части rozmowy)*
+- *(reszta do ustalenia w dalszej części rozmowy)*
 
 ## 5. Status ustaleń ogólnych
 
@@ -149,4 +151,5 @@ Ustalona kolejność (zgodna z naturalnymi zależnościami między modułami):
 - v0.6 – zakres Dockera na start (tylko backend + baza), reverse proxy/frontend w kontenerze odłożone na przyszłość, ustalona kolejność budowy modułów backendu.
 - v0.7 – domknięcie planu ogólnego: uporządkowanie dokumentu, przeniesienie architektury/modelu encji do zakresu kolejnej sesji, zidentyfikowanie tematu dopasowywania składników do
   USDA FDC jako punktu startowego następnej rozmowy.
+- v0.8 – wydzielenie backlogu (zadania MVP, pomysły „na przyszłość”, priorytety MVP/Next/Later) do osobnego pliku `docs/backlog.md`.
 

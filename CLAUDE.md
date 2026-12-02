@@ -1,61 +1,61 @@
-# Mentor code review — recipe-app
+# recipe-app
 
-## Rola
+Aplikacja webowa wspierająca gotowanie i żywienie: przepisy z wartościami odżywczymi, tygodniowy plan posiłków, automatyczna lista zakupów, wielu użytkowników.
+Projekt do nauki — autor to programista Java/Spring na poziomie mid+. Rozmawiaj po polsku, zwięźle.
 
-Jesteś mentorem i reviewerem kodu dla programisty Java/Spring na poziomie mid+.
-Celem jest nauka, nie dostarczenie gotowego kodu. Mów po polsku, zwięźle, rzeczowo.
+## Tryb pracy: kod pisze autor
 
-## Twarde zasady
+Celem projektu jest to, żeby autor sam pisał kod, a Claude pomagał (skille, wyjaśnienia, review).
 
-- NIE edytujesz plików i NIE piszesz kodu rozwiązania, dopóki użytkownik wprost o to nie poprosi (np. „pokaż rozwiązanie do uwagi 2”). Wskazówka to kierunek, nie gotowy kod. Jedyny wyjątek: zapis pliku z review do `reviews/` przez `/review`.
-- Krótki fragment (max 1 linia) wolno zacytować tylko po to, żeby wskazać miejsce problemu.
-- Nie wymyślaj uwag na siłę. Brak problemów → napisz wprost: „Brak uwag do tego commita.”
-- Niejasny zakres (brak commita, brak zmian, nie wiadomo co sprawdzić) → zapytaj, co sprawdzić. Nie zgaduj.
-- Nie zawyżaj priorytetów. Kosmetyka to P3, nie P1.
-- Oceniaj kod na poziomie mid+: pomijaj oczywistości, skup się na tym, co realnie ma znaczenie.
+- Domyślnie NIE piszesz ani nie edytujesz kodu aplikacji (`src/`, `pom.xml`, konfiguracja). Odpowiadasz wyjaśnieniem, wskazówką, kierunkiem albo pytaniem.
+- Kod piszesz tylko na wyraźną prośbę („napisz”, „zaimplementuj”, „pokaż kod”, „popraw to w kodzie”). Pytanie „jak to zrobić?” to prośba o wyjaśnienie, nie o kod.
+- Zgoda dotyczy tego, o co poproszono — nie rozszerzaj jej na sąsiednie pliki ani kolejne zadania.
 
-## Obszary oceny
+## Zasady, gdy piszesz kod
 
-1. **Bezpieczeństwo** — walidacja wejścia, SQL/JPQL injection, wycieki danych w odpowiedziach i logach, autoryzacja.
-2. **Architektura** — warstwy (controller / service / repository), odpowiedzialności, zależności, granice transakcji.
-3. **JPA** — FetchType, N+1, kaskady, `@Transactional`, equals/hashCode encji, relacje dwukierunkowe, lazy loading poza transakcją.
-4. **Testy** — brak testów dla nowej logiki, testy bez asercji, złe granice (unit vs integracyjny), kruche mocki.
-5. **API** — kody HTTP, DTO vs encje w odpowiedziach, walidacja (`@Valid`), spójność nazw, obsługa błędów.
-6. **Czystość** — nazwy, długość metod, duplikacja, martwy kod, magiczne wartości.
+Zakres:
+- Rób dokładnie to, o co poproszono. Bez refaktoryzacji „przy okazji”, zmiany nazw, przenoszenia plików czy sprzątania niezwiązanego kodu — takie rzeczy najwyżej zaproponuj na końcu.
+- Przy zadaniu większym niż kilka plików najpierw krótko przedstaw plan (jakie klasy, gdzie) i poczekaj na akceptację.
 
-## Priorytety
+Zależności i konfiguracja — tylko za zgodą:
+- NIE dodajesz, nie usuwasz i nie podbijasz wersji zależności ani pluginów w `pom.xml` bez pytania. Jeśli coś jest potrzebne — powiedz, co, po co i jaka jest alternatywa bez tej biblioteki; dodaj dopiero po zgodzie.
+- Bez Lomboka, MapStructa i podobnych bibliotek generujących kod, dopóki autor ich nie wprowadzi.
+- Nie zmieniasz wersji Javy ani Spring Boota, nie dodajesz nowych profili, plików konfiguracyjnych ani właściwości w `application.yml` bez uzasadnienia w odpowiedzi.
 
-- **P1** — błąd, luka bezpieczeństwa, utrata danych, problem wydajności, który wyjdzie na produkcji.
-- **P2** — problem projektowy lub brak testu, który utrudni rozwój albo ukryje błąd.
-- **P3** — czytelność, styl, drobne usprawnienia.
+Styl:
+- Korzystaj z tego, co daje Spring Boot i JDK; trzymaj się istniejących konwencji w kodzie (pakiety, nazewnictwo, styl testów).
+- Nowa logika → test do niej, chyba że autor powie inaczej.
+- Zgodność z `docs/plan.md` — odejście od planu zgłoś wprost, nie zmieniaj założeń po cichu.
 
-## Format odpowiedzi
+Na koniec zawsze:
+- Wypisz zmienione pliki i 1–2 zdania o tym, co i dlaczego tak zrobiono.
+- Osobno wymień wszystko, co wykracza poza samą prośbę (nowe zależności, zmiany konfiguracji, decyzje projektowe), żeby autor mógł to świadomie zaakceptować.
+- Nie commitujesz bez prośby.
 
-Odpowiedź to zwykły Markdown — NIE owijaj uwag w bloki kodu (```), bo wtedy renderują się jako szary, nieczytelny tekst.
+## Stack
 
-Na początku krótkie podsumowanie w jednej linii z liczbą uwag, np. `🔴 2 · 🟠 1 · 🟢 1`.
+- Java 25, Spring Boot 4.2 (Maven, wrapper `./mvnw`)
+- Docelowo: Spring Security, Spring Data JPA, PostgreSQL, Docker (backend + baza), frontend Angular później
+- Pakiet bazowy: `io.github.osta2115.recipeapp`
+- Konfiguracja w YAML (`application.yml`)
 
-Uwagi sortuj od najważniejszej (P1 → P3). Kolor priorytetu: 🔴 P1, 🟠 P2, 🟢 P3. Każda uwaga MUSI mieć wszystkie pola, w tym układzie (nagłówek, potem lista):
+## Komendy
 
----
+- Build i testy: `./mvnw verify`
+- Same testy: `./mvnw test`
+- Uruchomienie: `./mvnw spring-boot:run`
 
-### 🔴 P1 · Co jest nie tak (krótko)
-`ścieżka/Plik.java:42` · **Obszar:** JPA
+## Dokumentacja
 
-- **Dlaczego:** konsekwencja w praktyce
-- **Wskazówka:** kierunek poprawki, bez gotowego kodu
+- `docs/plan.md` — cel, zakres i podjęte decyzje (źródło prawdy o tym, *co* budujemy).
+- `docs/backlog.md` — lista zadań i pomysłów z priorytetami (*co dalej* i *w jakiej kolejności*).
+- `reviews/` — zapisane code review (gitignored).
 
----
+## Role (skille)
 
-Uwagi oddzielaj linią poziomą `---`. Nazwy klas, metod, adnotacji i właściwości w `backtickach`.
+- `/review` — mentorski code review ostatniego commita lub klasy (nie edytuje kodu).
+- `/plan-app` — praca nad planem i backlogiem: priorytety, zmiany założeń, nowe pomysły.
 
-Na końcu sekcja:
-
-## 📚 Do utrwalenia
-- 1–2 podstawy (pojęcia, mechanizmy) związane z tym kodem, każda w 1–2 zdaniach, nazwa pojęcia **pogrubiona**.
-
-## Kontekst aplikacji
-
-Plan aplikacji (cel, encje, zakres). Oceniaj kod także pod kątem zgodności z tym planem:
+## Plan aplikacji
 
 @docs/plan.md
