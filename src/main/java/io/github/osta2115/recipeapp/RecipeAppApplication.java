@@ -1,4 +1,4 @@
-package org.example.recipe_app;
+package io.github.osta2115.recipeapp;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;

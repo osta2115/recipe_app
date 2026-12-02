@@ -8,11 +8,11 @@
         <version>4.2.0</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
-    <groupId>org.example</groupId>
-    <artifactId>recipe_app</artifactId>
+    <groupId>io.github.osta2115</groupId>
+    <artifactId>recipe-app</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>recipe_app</name>
-    <description>recipe_app</description>
+    <name>recipe-app</name>
+    <description>Recipes, weekly meal planning and shopping lists</description>
     <url/>
     <licenses>
         <license/>
