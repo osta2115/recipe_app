@@ -40,8 +40,8 @@ public class UserService {
         }
 
         String passwordHash = passwordEncoder.encode(request.password());
-        User newUser = new User(Instant.now(clock), username, email, passwordHash);
-        repository.save(newUser);
-        return UserRegistrationResponse.from(newUser);
+        User user = new User(Instant.now(clock), username, email, passwordHash);
+        repository.save(user);
+        return UserRegistrationResponse.from(user);
     }
 }

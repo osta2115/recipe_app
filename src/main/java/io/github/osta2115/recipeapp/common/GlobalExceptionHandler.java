@@ -21,6 +21,7 @@ import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
+import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 @Slf4j
 @RestControllerAdvice
@@ -67,6 +68,7 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             case BAD_REQUEST -> BAD_REQUEST;
             case FORBIDDEN -> FORBIDDEN;
             case INTERNAL -> INTERNAL_SERVER_ERROR;
+            case UNAUTHORIZED -> UNAUTHORIZED;
         };
     }
 

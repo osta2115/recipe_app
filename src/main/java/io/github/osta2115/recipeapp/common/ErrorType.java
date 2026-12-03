@@ -5,5 +5,6 @@ public enum ErrorType {
     CONFLICT,
     BAD_REQUEST,
     FORBIDDEN,
-    INTERNAL
+    INTERNAL,
+    UNAUTHORIZED
 }
