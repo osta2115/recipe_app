@@ -14,3 +14,7 @@ spring:
       hibernate:
         format_sql: true
     open-in-view: false
+  # Stały język API (komunikaty walidacji itp.) – niezależnie od nagłówka Accept-Language i locale maszyny.
+  web:
+    locale: en
+    locale-resolver: fixed
