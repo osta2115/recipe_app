@@ -92,6 +92,9 @@ Wszystkie pytania planu ogólnego i sesji technicznej rozstrzygnięte – patrz 
 - Cookie sesyjne: `Secure` zawsze włączone (także w dev – przeglądarki traktują `http://localhost` jako bezpieczny kontekst), `SameSite=Lax`, `HttpOnly` (domyślnie). Bez osobnego profilu dev.
 - Odrzucona alternatywa: `GET /api/auth/session` z odpowiedzią 200 także dla niezalogowanego – wyjątek w regułach security i drugi kształt odpowiedzi.
 - Odrzucona alternatywa: `Secure` domyślnie wyłączone i włączane zmienną na produkcji – pominięcie zmiennej daje niebezpieczną produkcję.
+- Po zalogowaniu (i wylogowaniu) token CSRF jest unieważniany, a nowy backend wysyła od razu w odpowiedzi (`Set-Cookie: XSRF-TOKEN`) – frontend nie musi ponownie wołać `GET /api/auth/csrf`.
+- Odrzucona alternatywa: frontend woła ponownie `GET /api/auth/csrf` po zalogowaniu i wylogowaniu – zero kodu w backendzie, ale cichy wymóg po stronie frontendu (zapomniany → 403 dopiero przy pierwszym zapisie).
+- Odrzucona alternatywa: filtr wymuszający wydanie tokenu przy każdym żądaniu – dodatkowy filtr na całe API dla rzadkiej sytuacji, endpoint `/api/auth/csrf` traci sens.
 - Hasła kodowane przez `DelegatingPasswordEncoder` (domyślnie bcrypt).
 - Polityka haseł (zgodnie z NIST SP 800-63B): **liczy się długość** – min. 12 znaków (code pointów), maks. 72 bajty w UTF-8 (limit bcrypt; dłuższe hasło
   Spring Security odrzuca wyjątkiem). Bez reguł składu (wielka litera, cyfra, znak specjalny) i bez ograniczania znaków – dozwolone spacje, polskie litery, Unicode
@@ -334,3 +337,4 @@ Ustalona kolejność (zgodna z naturalnymi zależnościami między modułami):
 - v0.25 – stały angielski język komunikatów API (locale `en`, resolver `fixed`).
 - v0.26 – polityka haseł: min. 12 znaków, maks. 72 bajty (bcrypt), bez reguł składu i ograniczania znaków (NIST SP 800-63B).
 - v0.27 – moduł 1: endpoint `/api/users/me`, odpowiedź logowania i wylogowania, flagi cookie sesyjnego (`Secure` zawsze, `SameSite=Lax`).
+- v0.28 – nowy token CSRF wysyłany w odpowiedzi logowania i wylogowania (bez ponownego wołania `/api/auth/csrf` przez frontend).

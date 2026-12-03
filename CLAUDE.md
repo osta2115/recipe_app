@@ -49,6 +49,7 @@ Biblioteki i narzędzia, z których wolno korzystać (dopisujemy przy każdej no
 - Spring Data JPA, Flyway, PostgreSQL, `spring-boot-docker-compose`, Testcontainers — infrastruktura bazy (plan, „Baza danych i migracje”, „Testy”).
 - Spring Web MVC, Spring Security, Bean Validation — moduł 1 (użytkownicy i uwierzytelnianie).
 - `spring-boot-starter-webmvc-test` (`@WebMvcTest`, `MockMvc`), `spring-boot-starter-security-test` (zawiera `spring-security-test`: `csrf()`, `@WithMockUser`; plus autokonfiguracja security w slice'ach testowych) — testy kontrolerów i reguł security.
+- `spring-boot-starter-data-jpa-test` (`@DataJpaTest`) — testy repozytoriów i zapytań na prawdziwym PostgreSQL (plan, „Testy”).
 
 ## Komendy
 

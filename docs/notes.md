@@ -12,7 +12,9 @@ Notatki do nauki: jak coś działa, pułapki, na które trafiłem, i dlaczego zr
 - [Spring Security: konfiguracja](#spring-security-konfiguracja)
 - [CSRF](#csrf)
 - [Sesja i cookie: `/me`, `HttpOnly`, `Secure`, `SameSite`](#sesja-i-cookie-me-httponly-secure-samesite)
+- [Logowanie przez własny endpoint JSON](#logowanie-przez-własny-endpoint-json)
 - [Obsługa błędów: `ProblemDetail`](#obsługa-błędów-problemdetail)
+- [Testy: slice'y i repozytoria](#testy-slicey-i-repozytoria)
 
 ---
 
@@ -315,6 +317,43 @@ Bez nagłówka `X-XSRF-TOKEN` → 403.
 
 ---
 
+## Logowanie przez własny endpoint JSON
+
+*(2026-12-03, zadanie 1)*
+
+**Co `formLogin` robi za nas, a co przy własnym endpoincie trzeba zrobić ręcznie – w tej kolejności:**
+
+1. `authenticationManager.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(email, hasło))` – zwraca `Authentication` z principalem; wynik trzeba przypisać.
+2. `SessionAuthenticationStrategy.onAuthentication(...)` – `ChangeSessionIdAuthenticationStrategy` (nowe ID sesji, ochrona przed session fixation) + `CsrfAuthenticationStrategy` (unieważnienie tokenu sprzed logowania).
+3. `SecurityContext`: `createEmptyContext()` → `setAuthentication` → `setContext` (bieżące żądanie) → **`securityContextRepository.saveContext(...)`** (sesja).
+4. Odpowiedź.
+
+**Pułapka: logowanie zwraca 200, a następne żądanie dostaje 401.** Od Spring Security 6 samo ustawienie kontekstu w `SecurityContextHolder` nie zapisuje go w sesji – brakuje `saveContext`. Repozytorium w kontrolerze i w filtrze musi być to samo (jeden bean, podpięty też przez `http.securityContext(...)`). Domyślne to `DelegatingSecurityContextRepository` (atrybut żądania + sesja HTTP).
+
+**`UserDetailsService` i principal:**
+
+- `loadUserByUsername(String)` – parametr to identyfikator logowania, u nas e-mail.
+- **`UserDetails.getUsername()` ma zwracać to samo, czym się logujemy** (kontrakt z Javadoca). Spring ponownie ładuje użytkownika przez `loadUserByUsername(user.getUsername())` – remember-me, switch user, zmiana algorytmu hashowania przy logowaniu. Zwrócenie tam nicku działa przy samym logowaniu, ale te mechanizmy cicho by się psuły.
+- Principal jako osobna klasa zamiast `User implements UserDetails` – encja nie wchodzi do API security ani do sesji.
+- `CredentialsContainer` → `ProviderManager` po logowaniu woła `eraseCredentials()` i hash nie zostaje w sesji. Dlatego klasa, nie record (pola recordu są finalne).
+- Rola jako `ROLE_` + nazwa – bez prefiksu `hasRole("ADMIN")` nie zadziała.
+
+**`DaoAuthenticationProvider` sam chroni przed wyliczaniem kont:** `hideUserNotFoundExceptions = true` zamienia „brak konta” na `BadCredentialsException`, a dla nieistniejącego użytkownika i tak liczy bcrypt na fikcyjnym haśle (brak różnicy w czasie odpowiedzi).
+
+**`AuthenticationManager` jako bean:** Spring Boot buduje provider z `UserDetailsService` + `PasswordEncoder`, ale nie wystawia managera do wstrzyknięcia. Jawnie: `new ProviderManager(new DaoAuthenticationProvider(userDetailsService))` + `setPasswordEncoder` (w Spring Security 7 `UserDetailsService` idzie do konstruktora).
+
+**Pułapka: `BadCredentialsException` → 500.** Wyjątek powstaje w kontrolerze, nie w filtrze, więc trafia do `@RestControllerAdvice` i łapie go handler „nieoczekiwanych” wyjątków. Trzeba go złapać i zamienić na `DomainException(INVALID_CREDENTIALS)`.
+
+**`getPrincipal()` jest `@Nullable`** (adnotacje JSpecify w Spring Security 7) – stąd ostrzeżenie IntelliJ przy rzutowaniu. Pattern matching `if (!(auth.getPrincipal() instanceof AuthenticatedUser user)) throw new IllegalStateException(...)` obsługuje i `null`, i zły typ. Sprawdzenie przed zapisem sesji – najpierw upewnić się, kogo logujemy.
+
+**Nowy token CSRF w odpowiedzi logowania:** `CsrfAuthenticationStrategy` usuwa stare cookie, a nowy token jest leniwy (cookie powstaje dopiero przy odczycie). Odczyt `request.getAttribute(CsrfToken.class.getName())` → `getToken()` **po** strategii wysyła nowe `XSRF-TOKEN`. Parametr `CsrfToken` w metodzie kontrolera się do tego nie nadaje – Spring MVC wstrzykuje go przed wejściem do metody, czyli to jeszcze stary token.
+
+**`csrf.spa()` tworzy własne repozytorium tokenów** – żeby strategia po logowaniu działała na tym samym, trzeba je nadpisać beanem: `csrf.spa().csrfTokenRepository(bean)`. Beany `CsrfTokenRepository` i `SessionAuthenticationStrategy` nie są automatycznie wpinane w filtry.
+
+**Pułapka: `@RestController("/api/auth")` nie ustawia ścieżki** – wartość adnotacji to nazwa beana. Ścieżka: `@RequestMapping`.
+
+---
+
 ## Obsługa błędów: `ProblemDetail`
 
 *(2026-12-03, zadanie 1)*
@@ -353,3 +392,29 @@ Bez nagłówka `X-XSRF-TOKEN` → 403.
 **Błędy Spring Security (401/403) nie trafiają do `@RestControllerAdvice`** – powstają w filtrach, zanim żądanie dotrze do kontrolera. Ten sam format dają im własne `AuthenticationEntryPoint` i `AccessDeniedHandler`.
 
 **Nie zwracać szczegółów technicznych** (stack trace, komunikaty wyjątków z bazy, nazwy constraintów) – to wyciek informacji o systemie.
+
+---
+
+## Testy: slice'y i repozytoria
+
+*(2026-12-03, zadanie 1)*
+
+**`@WebMvcTest` nie ładuje `@Service`.** Gdy konfiguracja z `@Import` (np. `WebSecurityConfig`) potrzebuje beana z serwisu (`AuthenticationManager` → `UserDetailsService`), kontekst się nie podnosi: `No qualifying bean of type 'UserDetailsService'`. Rozwiązanie: `@MockitoBean UserDetailsService` w każdym slice z tą konfiguracją.
+
+**Pułapka: `csrf()` ze `spring-security-test` zostawia ślad w kontekście.**
+
+- Objaw: test z prawdziwym cookie `XSRF-TOKEN` + nagłówkiem przechodzi uruchomiony osobno, a w całej klasie dostaje 403.
+- Przyczyna: `csrf()` na stałe podmienia repozytorium tokenów we współdzielonym `CsrfFilter` (na wersję trzymającą token w sesji), a kontekst testowy jest cache'owany.
+- Rozwiązanie: `@DirtiesContext(methodMode = BEFORE_METHOD)` na teście, który potrzebuje prawdziwego repozytorium cookie.
+
+**Pułapka: w MockMvc ID sesji nie zmienia się po logowaniu.** Od Spring 7.1 `MockHttpServletRequest.isRequestedSessionIdValid()` = `true` tylko, gdy żądanie niesie ID sesji (jak przeglądarka w `JSESSIONID`). Bez tego `ChangeSessionIdAuthenticationStrategy` uznaje, że nie ma czego chronić. W teście: `.with(request -> { request.setRequestedSessionId(session.getId()); return request; })`.
+
+**Klasy package-private w testach innego pakietu:** pomocnik (fixture) w tym samym pakiecie w `src/test` ma dostęp do konstruktorów package-private i wystawia publiczną metodę – kod produkcyjny bez zmian.
+
+**Testy repozytoriów – kiedy mają sens:**
+
+- Nie dają nic: składnia JPQL w `@Query` (Spring Data sprawdza przy starcie kontekstu), zgodność encji ze schematem (`ddl-auto: validate`), pochodne zapytania (`findByEmail`).
+- Warto: ograniczenia bazy (unikalny `lower(username)` – jedyna ochrona przed wyścigiem), zapytania z regułami dostępu (widoczność przepisów), agregacje i złączenia, fetch join / N+1.
+- Przy ograniczeniu sprawdzić **nazwę indeksu** w `getMostSpecificCause().getMessage()` – inaczej test przejdzie też, gdy zapis padnie z innego powodu (np. `NOT NULL`).
+
+**`@DataJpaTest` w Spring Boot 4:** osobny starter `spring-boot-starter-data-jpa-test`, pakiet `org.springframework.boot.data.jpa.test.autoconfigure`. Z Testcontainers (`@ServiceConnection`) działa bez `@AutoConfigureTestDatabase(replace = NONE)` – Boot nie podmienia bazy na wbudowaną.
