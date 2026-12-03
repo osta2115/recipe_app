@@ -11,6 +11,7 @@ Notatki do nauki: jak coś działa, pułapki, na które trafiłem, i dlaczego zr
 - [Czas: `Instant`, `LocalDateTime`, `LocalDate`](#czas-instant-localdatetime-localdate)
 - [Spring Security: konfiguracja](#spring-security-konfiguracja)
 - [CSRF](#csrf)
+- [Sesja i cookie: `/me`, `HttpOnly`, `Secure`, `SameSite`](#sesja-i-cookie-me-httponly-secure-samesite)
 - [Obsługa błędów: `ProblemDetail`](#obsługa-błędów-problemdetail)
 
 ---
@@ -287,6 +288,30 @@ curl -i -b cookies.txt -H "X-XSRF-TOKEN: $(awk '/XSRF-TOKEN/ {print $7}' cookies
 Bez nagłówka `X-XSRF-TOKEN` → 403.
 
 **Po zalogowaniu token się zmienia** (żeby token znany sprzed logowania był bezużyteczny) – przy własnym logowaniu JSON trzeba o to zadbać jawnie.
+
+---
+
+## Sesja i cookie: `/me`, `HttpOnly`, `Secure`, `SameSite`
+
+*(2026-12-03, zadanie 1)*
+
+**Sesja = klucz w cookie.** Po zalogowaniu serwer trzyma sesję w pamięci i odsyła cookie `JSESSIONID` z jej losowym ID. Przeglądarka dokleja je do każdego żądania. Kto ma `JSESSIONID`, ten jest zalogowany – flagi cookie pilnują, żeby klucz nie wyciekł i nie został użyty bez wiedzy właściciela.
+
+**Po co `GET /api/users/me`:** cookie sesyjne ma `HttpOnly`, więc frontend go nie widzi. Po odświeżeniu strony Angular startuje od zera i nie wie, czy sesja żyje. Pyta więc serwer: 200 z `uuid`, `username`, `email`, `role` → zalogowany, 401 → ekran logowania. Login zwraca ten sam DTO, żeby nie wołać `/me` drugi raz. `/me` służy tylko UI – uprawnienia i tak sprawdza backend przy każdym żądaniu (podmiana `role` w przeglądarce pokaże przyciski admina, ale serwer odrzuci żądania).
+
+| Flaga | Co robi | Przed czym chroni |
+|---|---|---|
+| `HttpOnly` | cookie niewidoczne dla JavaScriptu (`document.cookie`), nadal wysyłane z żądaniami | XSS (Cross-Site Scripting) – wstrzyknięty skrypt nie wykradnie sesji |
+| `Secure` | cookie wysyłane tylko po HTTPS | podsłuch w sieci (publiczne Wi-Fi) |
+| `SameSite` | czy cookie leci z żądaniem zainicjowanym przez inną stronę | CSRF – patrz sekcja „CSRF” |
+
+**HTTPS = HTTP w tunelu TLS (Transport Layer Security)** – protokół szyfrujący połączenie (kłódka w pasku adresu). Bez niego cookie idzie otwartym tekstem.
+
+**`SameSite`:** `Strict` – nigdy z obcej strony, nawet przy kliknięciu linku (wejście z maila wygląda jak wylogowanie); `Lax` – tylko przy zwykłej nawigacji linkiem, nie przy ukrytym POST ani żądaniu w tle; `None` – zawsze, wymaga `Secure`, potrzebne tylko między różnymi domenami. `Lax` to domyślne zachowanie nowoczesnych przeglądarek – ustawiamy jawnie, żeby od tego nie zależeć.
+
+**`Secure` w dev po HTTP działa na `localhost`:** Chrome i Firefox traktują `http://localhost` jako bezpieczny kontekst i wysyłają tam cookie z `Secure`. Nie dotyczy `127.0.0.1` ani adresu IP w sieci lokalnej; Safari może się zachowywać inaczej. Dlatego `Secure` jest zawsze włączone – wariant „wyłączone w dev, włączane zmienną na produkcji” przy zapomnianej zmiennej daje niebezpieczną produkcję bez żadnego sygnału.
+
+**Pułapka – reverse proxy z TLS:** Nginx kończy HTTPS i przekazuje żądanie do Springa zwykłym HTTP, więc dla Springa `request.isSecure()` = `false`. `JSESSIONID` tego nie odczuje (`Secure` wpisane w konfiguracji), ale `XSRF-TOKEN` dostaje `Secure` tylko przy żądaniu uznanym za HTTPS. Rozwiązanie: proxy dopisuje `X-Forwarded-Proto: https`, a `server.forward-headers-strategy` każe Springowi tym nagłówkom ufać.
 
 ---
 

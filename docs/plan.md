@@ -87,6 +87,11 @@ Wszystkie pytania planu ogólnego i sesji technicznej rozstrzygnięte – patrz 
 - Mechanizm: **sesja + cookie (stateful)**. Cookie sesyjne z flagami `HttpOnly`, `Secure`, `SameSite`.
 - Ochrona CSRF przez `CookieCsrfTokenRepository` (cookie `XSRF-TOKEN` → nagłówek `X-XSRF-TOKEN`, obsługiwane natywnie przez Angulara).
 - Logowanie przez własny endpoint REST z JSON-em (`POST /api/auth/login`, `AuthenticationManager` + jawny zapis kontekstu przez `SecurityContextRepository`), nie `formLogin`.
+- Logowanie zwraca 200 z danymi zalogowanego użytkownika (`uuid`, `username`, `email`, `role`) – ten sam DTO co `GET /api/users/me`. Wylogowanie: `POST /api/auth/logout` → 204.
+- `GET /api/users/me` – dane zalogowanego użytkownika; frontend sprawdza nim sesję po odświeżeniu strony (niezalogowany → 401).
+- Cookie sesyjne: `Secure` zawsze włączone (także w dev – przeglądarki traktują `http://localhost` jako bezpieczny kontekst), `SameSite=Lax`, `HttpOnly` (domyślnie). Bez osobnego profilu dev.
+- Odrzucona alternatywa: `GET /api/auth/session` z odpowiedzią 200 także dla niezalogowanego – wyjątek w regułach security i drugi kształt odpowiedzi.
+- Odrzucona alternatywa: `Secure` domyślnie wyłączone i włączane zmienną na produkcji – pominięcie zmiennej daje niebezpieczną produkcję.
 - Hasła kodowane przez `DelegatingPasswordEncoder` (domyślnie bcrypt).
 - Polityka haseł (zgodnie z NIST SP 800-63B): **liczy się długość** – min. 12 znaków (code pointów), maks. 72 bajty w UTF-8 (limit bcrypt; dłuższe hasło
   Spring Security odrzuca wyjątkiem). Bez reguł składu (wielka litera, cyfra, znak specjalny) i bez ograniczania znaków – dozwolone spacje, polskie litery, Unicode
@@ -328,3 +333,4 @@ Ustalona kolejność (zgodna z naturalnymi zależnościami między modułami):
 - v0.24 – nazwa pola z kodem błędu w `ProblemDetail`: `errorCode` (zamiast `code`).
 - v0.25 – stały angielski język komunikatów API (locale `en`, resolver `fixed`).
 - v0.26 – polityka haseł: min. 12 znaków, maks. 72 bajty (bcrypt), bez reguł składu i ograniczania znaków (NIST SP 800-63B).
+- v0.27 – moduł 1: endpoint `/api/users/me`, odpowiedź logowania i wylogowania, flagi cookie sesyjnego (`Secure` zawsze, `SameSite=Lax`).
