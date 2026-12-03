@@ -7,6 +7,11 @@ Notatki do nauki: jak coś działa, pułapki, na które trafiłem, i dlaczego zr
 - [Spring Boot + Docker Compose](#spring-boot--docker-compose)
 - [Maven: wersje zależności i BOM](#maven-wersje-zależności-i-bom)
 - [Testcontainers](#testcontainers)
+- [Walidacja: DTO, encja i baza](#walidacja-dto-encja-i-baza)
+- [Czas: `Instant`, `LocalDateTime`, `LocalDate`](#czas-instant-localdatetime-localdate)
+- [Spring Security: konfiguracja](#spring-security-konfiguracja)
+- [CSRF](#csrf)
+- [Obsługa błędów: `ProblemDetail`](#obsługa-błędów-problemdetail)
 
 ---
 
@@ -130,3 +135,196 @@ Pomocniczy kontener (`testcontainers/ryuk`), który Testcontainers uruchamia aut
 Dzięki niemu singleton container (na którym nikt nie woła `stop()`) nie zostaje osierocony w Dockerze. W CI bez uprawnień do socketu Dockera wyłącza się go `TESTCONTAINERS_RYUK_DISABLED=true` – wtedy sprzątanie po swojej stronie.
 
 **Ostrzeżenie `A Java agent has been loaded dynamically`** – Mockito ładuje agenta w trakcie testów, nowe JDK o tym ostrzegają. W przyszłych JDK trzeba będzie podpiąć agenta jawnie (Surefire `argLine`).
+
+---
+
+## Walidacja: DTO, encja i baza
+
+*(2026-12-02, zadanie 1)*
+
+**Trzy warstwy walidacji uzupełniają się, nie zastępują.**
+
+| Warstwa | Co chroni | Przed czym |
+|---|---|---|
+| DTO (`@NotBlank`, `@Email`, `@Size`) | dane od użytkownika | złe wejście; czytelny błąd 400 |
+| Encja (konstruktor z wymaganymi polami) | spójność obiektu w Javie | „pół-obiekt” zbudowany w kodzie |
+| Baza (`NOT NULL`, `UNIQUE`, `CHECK`) | dane w tabeli | każdą drogę zapisu |
+
+**Dlaczego samo DTO (Data Transfer Object) nie wystarcza:**
+
+- Część kolumn nie pochodzi z DTO (`id`, `uuid`, `role`, `created_date`, `password_hash`), bo nadaje je aplikacja. Gdy zapomnę nadać `uuid`, zapis zatrzyma tylko `NOT NULL`.
+- DTO to jedno wejście z wielu: bootstrap admina, testy, ręczny SQL, migracje, przyszłe endpointy. Przez bazę przechodzi wszystko.
+- `NOT NULL` kosztuje praktycznie nic, a złe dane trudno potem odkręcić.
+
+**Unikalność tylko w bazie – wyścig przy „check-then-insert”:** „sprawdź, czy e-mail istnieje, potem zapisz” przepuści dwie równoległe rejestracje, bo obie przejdą sprawdzenie. Zatrzyma je tylko unikalny indeks. Sprawdzenie w serwisie zostaje wyłącznie po to, żeby zwrócić ładny błąd (`EMAIL_TAKEN`). Naruszenie indeksu i tak trzeba obsłużyć (`DataIntegrityViolationException`).
+
+**`CHECK` na kolumnie z enumem:**
+
+- Za: chroni przed wartością spoza enuma (np. ręczne `'Admin'` zamiast `'ADMIN'`), na której Hibernate wysypie się przy odczycie. Hibernate 6.2+ sam generuje taki `CHECK`, gdy tworzy schemat.
+- Przeciw: nowa stała w enumie wymaga migracji (`DROP/ADD CONSTRAINT`).
+- Natywny `ENUM` w PostgreSQL – jeszcze więcej ceremonii przy zmianach, lepiej `varchar` + `CHECK`.
+
+**Zasada:** DTO waliduje to, co mówi użytkownik. Baza pilnuje tego, co musi być prawdą zawsze.
+
+---
+
+## Czas: `Instant`, `LocalDateTime`, `LocalDate`
+
+*(2026-12-03, zadanie 1)*
+
+**Zasada: zdarzenie → `Instant` + `timestamptz`, data z kalendarza → `LocalDate`.** Przykłady: `createdAt` to zdarzenie (moment powstania konta), `weekStart` planu tygodniowego to data z kalendarza użytkownika.
+
+**`LocalDateTime` = cyfry „ze ściany” bez strefy** – nie wskazuje konkretnego momentu. Problemy przy zapisie zdarzeń:
+
+- `LocalDateTime.now()` bierze strefę domyślną JVM (laptop `Europe/Warsaw`, kontener zwykle UTC) → pomieszane dane, których nie da się odkręcić.
+- Zmiana czasu: jesienią 02:30 występuje dwa razy, wiosną wcale → złe sortowanie i różnice czasu.
+- Właściwy tylko dla czasu „ze ściany” bez miejsca (np. budzik na 7:00 niezależnie od strefy).
+
+**`Instant` = punkt na osi czasu w UTC** – ta sama wartość na każdej maszynie. Strefę użytkownika stosuje się dopiero przy prezentacji (frontend, formatowanie odpowiedzi).
+
+**PostgreSQL: `timestamptz` wbrew nazwie nie przechowuje strefy** – zapisuje moment w UTC i przelicza na strefę sesji przy odczycie. Odpowiednik `Instant`. Zwykły `timestamp` to odpowiednik `LocalDateTime`. Hibernate 6+ mapuje `Instant` domyślnie na `timestamp(6) with time zone`.
+
+**`OffsetDateTime` / `ZonedDateTime` przy PostgreSQL nic nie dają** – baza nie zapisze ani przesunięcia, ani strefy; po odczycie dostaje się inne przesunięcie niż przy zapisie.
+
+**Pułapka – precyzja:** `Instant` ma nanosekundy, PostgreSQL mikrosekundy. Po zapisie i odczycie wartość jest obcięta → test „zapisz, odczytaj, porównaj z oryginałem” nie przechodzi. Rozwiązanie: `truncatedTo(ChronoUnit.MICROS)` przy tworzeniu albo porównanie z tolerancją.
+
+**Ściślej: PostgreSQL nadmiarowe cyfry zaokrągla, nie obcina** – wartość po odczycie może być nawet o 1 µs *większa* niż w obiekcie Javy. Dlatego obcinamy sami, zanim czas trafi do encji.
+
+**`Clock.tick(base, duration)` – dekorator zegara:** pyta zegar bazowy o czas i zaokrągla wynik w dół do wielokrotności kroku (liczonej od epoki Unix).
+
+- `Clock.tick(Clock.systemUTC(), Duration.ofNanos(1_000))`: `10:15:30.123456789` → `10:15:30.123456`.
+- Nie czeka, nie usypia wątku i nie zatrzymuje czasu – każde wywołanie pyta zegar bazowy od nowa, tylko wynik jest „schodkowy”. Strefa jak w zegarze bazowym.
+- Skróty: `Clock.tickMillis/tickSeconds/tickMinutes(zone)`; `tickMicros` nie istnieje, stąd wersja z `Duration`.
+- U nas: bean `Clock` w `common` z krokiem 1 µs → każdy `Instant.now(clock)` ma już precyzję PostgreSQL, bez pamiętania o `truncatedTo`.
+
+**Testowalność:** zamiast `Instant.now()` na sztywno – `Clock` jako bean i `Instant.now(clock)`, w testach `Clock.fixed(...)`.
+
+---
+
+## Spring Security: konfiguracja
+
+*(2026-12-03, zadanie 1)*
+
+**Podstawa:** klasa z `@Configuration` i bean `SecurityFilterChain` budowany z `HttpSecurity`. W Spring Boot `@EnableWebSecurity` nie jest potrzebne – włącza to autokonfiguracja.
+
+**Spring Security 7 – tylko DSL z lambdami.** Stary styl łańcuchowy (`.authorizeHttpRequests().requestMatchers(...).and().csrf()...`) był deprecated w 6.x i w 7 zniknął. Każdy element konfiguruje się osobną lambdą: `http.authorizeHttpRequests(auth -> ...)`, `http.csrf(csrf -> ...)`. `http.build()` w 7.x nie rzuca już wyjątku checked – `throws Exception` ze starych tutoriali niepotrzebne.
+
+**Reguły dostępu – wygrywa pierwsza pasująca**, sprawdzane od góry. Dlatego od najbardziej szczegółowej do najogólniejszej:
+
+- `requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()` – z metodą HTTP, żeby otwierać tylko to, co faktycznie ma być publiczne.
+- `requestMatchers("/api/**").authenticated()` – reszta API dla zalogowanych.
+- `anyRequest().denyAll()` – zapomniany endpoint jest zamknięty, a nie otwarty.
+
+Gdy reguła ogólna stoi wyżej niż szczegółowa, szczegółowa nigdy nie zadziała. Literówka w ścieżce `permitAll` objawia się tak samo: endpoint łapie się na `authenticated()`.
+
+**`formLogin` i `httpBasic` są domyślnie włączone** – strona logowania HTML pod `/login` i Basic Auth (login + hasło w nagłówku każdego żądania, w przeglądarce natywne okienko). Przy własnym endpoincie logowania JSON wyłącza się oba: `http.formLogin(AbstractHttpConfigurer::disable)`.
+
+**Pułapka: po wyłączeniu `formLogin` i `httpBasic` niezalogowany dostaje 403 zamiast 401.**
+
+- *Entry point* decyduje, co odpowiedzieć niezalogowanemu na chronionym endpoincie. Wcześniej robiły to `formLogin` (przekierowanie na `/login`) i `httpBasic` (401).
+- Po ich wyłączeniu zostaje domyślny `Http403ForbiddenEntryPoint`.
+- Rozwiązanie: `exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))`.
+- 401 = „nie wiem, kim jesteś” (zaloguj się), 403 = „wiem, ale nie wolno ci”. Frontend reaguje na nie inaczej.
+
+**`DelegatingPasswordEncoder` zamiast `BCryptPasswordEncoder`:**
+
+- `PasswordEncoderFactories.createDelegatingPasswordEncoder()` zapisuje hash z prefiksem algorytmu: `{bcrypt}$2a$10$...` (68 znaków). Pod spodem dalej bcrypt.
+- Po zmianie algorytmu (np. na argon2) stare hashe dalej działają – prefiks mówi, czym je sprawdzić. Goły `BCryptPasswordEncoder` zapisuje `$2a$10$...` bez tej informacji.
+- Bcrypt liczy tylko pierwsze 72 **bajty** hasła (polskie litery w UTF-8 = 2 bajty); dłuższe Spring Security 7 odrzuca wyjątkiem → limit długości hasła w DTO.
+
+**CSRF jest domyślnie włączony** – `POST` bez tokena dostaje 403 nawet przy `permitAll`. Nie wyłączać „na chwilę” (częsta rada w tutorialach, która zostaje na zawsze).
+
+**Pułapka (Spring Boot 4): `@WebMvcTest` nie widzi security bez startera testowego.**
+
+- Objaw: test `@WebMvcTest` z `@Import(WebSecurityConfig.class)` pada przy starcie kontekstu: `No qualifying bean of type 'HttpSecurity'`.
+- Przyczyna: Boot 4 podzielił testy na moduły. `@WebMvcTest` jest w `spring-boot-starter-webmvc-test`, a autokonfiguracja security dla slice'ów testowych – w osobnym `spring-boot-security-test`. Goły `spring-security-test` (sam Spring Security, bez Boota) jej nie zawiera.
+- Rozwiązanie: zależność `spring-boot-starter-security-test` (scope `test`) – dociąga `spring-boot-security-test` i `spring-security-test` (`csrf()`, `@WithMockUser`).
+- `@Import(WebSecurityConfig.class)` w teście i tak warto zostawić – slice ładuje tylko wskazany kontroler, a test ma działać na prawdziwych regułach dostępu.
+
+---
+
+## CSRF
+
+*(2026-12-03, zadanie 1)*
+
+**Atak:** CSRF (Cross-Site Request Forgery) wykorzystuje to, że przeglądarka sama dołącza cookie do każdego żądania do danej domeny – niezależnie od tego, która strona je wywołała. Zalogowany użytkownik wchodzi na `zla-strona.com`, ta wysyła ukryty `POST` do naszego API, przeglądarka dokleja cookie sesyjne → backend widzi ważną sesję. Zła strona nie musi znać cookie ani czytać odpowiedzi.
+
+**Dotyczy uwierzytelniania przez cookie** (sesja – nasz wybór). Token w nagłówku `Authorization` (JWT) tego problemu nie ma – przeglądarka sama nie dołącza nagłówków.
+
+**`SameSite=Lax` to dodatkowa warstwa, nie zamiennik** – „ta sama witryna” obejmuje subdomeny, `Lax` przepuszcza GET z linku, są starsze przeglądarki.
+
+**Obrona – double-submit cookie:**
+
+1. Serwer ustawia cookie `XSRF-TOKEN` z losową wartością, celowo bez `HttpOnly`.
+2. Frontend przy żądaniach zmieniających stan kopiuje wartość do nagłówka `X-XSRF-TOKEN`.
+3. Serwer porównuje nagłówek z cookie; brak lub niezgodność → 403.
+
+Zła strona nie podrobi nagłówka: przeglądarka wyśle cookie, ale odczytać go nie pozwoli same-origin policy, a własnego nagłówka do innej domeny nie da się wysłać bez zgody serwera (CORS).
+
+**Sprawdzane są tylko POST/PUT/PATCH/DELETE** → twarda zasada: **GET nigdy nie zmienia stanu** (`GET /recipes/1/delete` byłby otwarty na atak).
+
+**Login CSRF – dlaczego rejestracja i logowanie też wymagają tokena:** atakujący loguje ofiarę na *swoje* konto, ofiara nieświadomie zapisuje tam swoje dane. Dlatego `permitAll` nie wyłącza CSRF.
+
+**Angular robi to sam** – `HttpClient` czyta cookie `XSRF-TOKEN` i dokleja `X-XSRF-TOKEN` do żądań zmieniających stan na ten sam origin. Stąd te nazwy.
+
+**Spring Security 6+ – dwie komplikacje przy SPA:**
+
+- **Maskowanie (ochrona przed BREACH):** token w renderowanych odpowiedziach jest mieszany przez XOR z losową wartością, a Angular wysyła surową wartość z cookie → potrzebny handler, który przyjmie surowy token z nagłówka.
+- **Leniwe ładowanie:** token powstaje dopiero, gdy ktoś go odczyta w trakcie żądania → przy pierwszej wizycie cookie może w ogóle nie zostać ustawione.
+
+**Rozwiązanie w Spring Security 7.2:**
+
+- `http.csrf(csrf -> csrf.spa())` – ustawia `CookieCsrfTokenRepository.withHttpOnlyFalse()` i `SpaCsrfTokenRequestHandler` (surowy token z nagłówka). Sprawdzone w jarze: **nie** ładuje tokena z góry.
+- Dlatego endpoint `GET /api/auth/csrf` (`permitAll`), wołany przez frontend przy starcie: parametr `CsrfToken` wstrzyknięty przez Spring MVC, wywołanie `getToken()` (wtedy token powstaje i trafia do cookie), odpowiedź 204.
+
+**Test ręczny curlem:**
+
+```bash
+curl -i -c cookies.txt localhost:8080/api/auth/csrf
+curl -i -b cookies.txt -H "X-XSRF-TOKEN: $(awk '/XSRF-TOKEN/ {print $7}' cookies.txt)" -H 'Content-Type: application/json' -d '{...}' localhost:8080/api/auth/register
+```
+
+Bez nagłówka `X-XSRF-TOKEN` → 403.
+
+**Po zalogowaniu token się zmienia** (żeby token znany sprzed logowania był bezużyteczny) – przy własnym logowaniu JSON trzeba o to zadbać jawnie.
+
+---
+
+## Obsługa błędów: `ProblemDetail`
+
+*(2026-12-03, zadanie 1)*
+
+**`ProblemDetail`** – klasa Springa zgodna z RFC 9457. Odpowiedź błędu ma `Content-Type: application/problem+json` i pola standardowe: `type`, `title`, `status`, `detail`, `instance`. Wszystko inne (np. `errorCode`, `errors`) to **rozszerzenia** dodawane przez `problem.setProperty(...)`.
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Request validation failed",
+  "instance": "/api/auth/register",
+  "errorCode": "VALIDATION_FAILED",
+  "errors": [ { "field": "email", "message": "must not be blank" } ]
+}
+```
+
+**Przepływ – kto za co odpowiada:**
+
+- **Serwis** rzuca wyjątek domenowy (np. `EmailTakenException`) – mówi *co* poszło nie tak, nic nie wie o HTTP.
+- **Kontroler** nie ma `try/catch` – wyjątek leci w górę.
+- **`@RestControllerAdvice`** przechwytuje wyjątki ze wszystkich kontrolerów; metoda z `@ExceptionHandler(X.class)` zwraca `ProblemDetail`, a Spring sam ustawia status z `problem.getStatus()` i `Content-Type`.
+
+**`extends ResponseEntityExceptionHandler`** – klasa bazowa Springa, która już zamienia standardowe wyjątki MVC na `ProblemDetail`: zły JSON (400), brak endpointu (404), zła metoda (405), błąd `@Valid` (400). Nadpisuje się tylko to, co chce się wzbogacić – np. `handleMethodArgumentNotValid` o listę błędów pól (`ex.getBindingResult().getFieldErrors()`), a gotowy `ProblemDetail` bierze się z `ex.getBody()`.
+
+**`spring.mvc.problemdetails.enabled: true`** rejestruje domyślny handler, robiący to samo co pusty `ResponseEntityExceptionHandler`. Przy własnym advice dziedziczącym po tej klasie właściwość jest zbędna – domyślny handler się wycofuje.
+
+**Dwa warianty wyjątków:**
+
+- **Wyjątki domenowe bez HTTP + mapowanie w advice** (nasz wybór): bazowy wyjątek w `common` (kod błędu + rodzaj błędu), konkretne wyjątki w modułach, **jedna** metoda `@ExceptionHandler` dla bazowego. Moduły nie zależą od warstwy webowej, a mapowanie na status jest w jednym miejscu.
+- **Wyjątek dziedziczy po `ErrorResponseException`** i sam niesie `ProblemDetail` – krócej (bez handlera), ale wyjątek domenowy zna statusy HTTP, czyli warstwa webowa przecieka do serwisu.
+
+**Kod błędu (`errorCode`) to kontrakt z frontendem** – frontend decyduje po `errorCode` (np. które pole podświetlić), nie po tekście `detail`, który może się zmienić.
+
+**Błędy Spring Security (401/403) nie trafiają do `@RestControllerAdvice`** – powstają w filtrach, zanim żądanie dotrze do kontrolera. Ten sam format dają im własne `AuthenticationEntryPoint` i `AccessDeniedHandler`.
+
+**Nie zwracać szczegółów technicznych** (stack trace, komunikaty wyjątków z bazy, nazwy constraintów) – to wyciek informacji o systemie.

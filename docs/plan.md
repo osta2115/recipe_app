@@ -53,6 +53,7 @@ Aplikacja webowa wspierająca użytkownika w:
 
 - uwierzytelnianie i autoryzacja (Spring Security) – mechanizm ustalony, patrz sekcja 6 „Uwierzytelnianie"
 - hashowanie haseł – `DelegatingPasswordEncoder` (bcrypt), patrz sekcja 6 „Uwierzytelnianie"
+- polityka haseł – min. 12 znaków, maks. 72 bajty, bez reguł składu, patrz sekcja 6 „Uwierzytelnianie"
 - ochrona CSRF – `CookieCsrfTokenRepository`, patrz sekcja 6 „Uwierzytelnianie"
 - ochrona przed typowymi podatnościami (OWASP Top 10)
 - zarządzanie sekretami (klucze API, dane dostępowe do bazy) – nie w repo: zmienne środowiskowe, `.env` w `.gitignore`, patrz sekcja 6 „Baza danych i migracje"
@@ -74,6 +75,8 @@ Wszystkie pytania planu ogólnego i sesji technicznej rozstrzygnięte – patrz 
 - Relacje JPA tylko wewnątrz modułu (np. `Recipe → RecipeIngredient`); **między modułami referencja przez ID** (np. `Long ingredientId`). Zapytania łączące dane z kilku modułów
   (np. agregacja listy zakupów) – przez join po encjach bez relacji (Hibernate 6) lub przez serwisy modułów.
 - Moduł, który urośnie (np. `ingredient` z klientem USDA), dzielimy na podpakiety dopiero wtedy, gdy zajdzie potrzeba.
+- Lombok dopuszczony do redukcji boilerplate'u (konstruktory, loggery); wersja zarządzana przez Spring Boota. Na encjach bez `@Data` / `@EqualsAndHashCode` / `@ToString` –
+  `equals/hashCode` oparte na `uuid` pisane ręcznie, a generowany `toString` dotykałby leniwych relacji.
 - Odrzucona alternatywa: architektura warstwowa (`controller/service/repository`) – kod jednej funkcji rozrzucony po pakietach, brak możliwości pilnowania granic modułów.
 - Odrzucona alternatywa: feature-based z warstwami wewnątrz modułu (styl heksagonalny/DDD) – przerost formy nad treścią przy CRUD-owym MVP, a podpakiety wymuszają `public` i
   odbierają enkapsulację package-private.
@@ -85,6 +88,11 @@ Wszystkie pytania planu ogólnego i sesji technicznej rozstrzygnięte – patrz 
 - Ochrona CSRF przez `CookieCsrfTokenRepository` (cookie `XSRF-TOKEN` → nagłówek `X-XSRF-TOKEN`, obsługiwane natywnie przez Angulara).
 - Logowanie przez własny endpoint REST z JSON-em (`POST /api/auth/login`, `AuthenticationManager` + jawny zapis kontekstu przez `SecurityContextRepository`), nie `formLogin`.
 - Hasła kodowane przez `DelegatingPasswordEncoder` (domyślnie bcrypt).
+- Polityka haseł (zgodnie z NIST SP 800-63B): **liczy się długość** – min. 12 znaków (code pointów), maks. 72 bajty w UTF-8 (limit bcrypt; dłuższe hasło
+  Spring Security odrzuca wyjątkiem). Bez reguł składu (wielka litera, cyfra, znak specjalny) i bez ograniczania znaków – dozwolone spacje, polskie litery, Unicode
+  (hasła-frazy). Hasła nie są przycinane. Własna adnotacja Bean Validation `@ValidPassword` w module `user`. Sprawdzanie haseł na liście wycieków – backlog `Later`.
+- Odrzucona alternatywa: reguły składu + tylko ASCII – NIST ich nie zaleca (przewidywalne wzorce typu `Haslo123!`), blokują polskie znaki i hasła-frazy.
+- Odrzucona alternatywa: limit długości w znakach zamiast w bajtach – przy znakach spoza ASCII hasło mieszczące się w limicie mogłoby przekroczyć 72 bajty bcrypt.
 - Sesje przechowywane w pamięci na MVP (jedna instancja); współdzielony magazyn sesji – dopiero na etapie wdrażania (backlog).
 - Brak CORS: w dev proxy Angulara, na produkcji reverse proxy – frontend i API z jednego originu.
 - Rejestracja na MVP: e-mail + hasło, **bez weryfikacji e-maila i resetu hasła** (wymagają wysyłki maili – backlog `Next`).
@@ -92,6 +100,24 @@ Wszystkie pytania planu ogólnego i sesji technicznej rozstrzygnięte – patrz 
   niewielkim zysku dla SPA z jednym backendem; zostaje w backlogu jako ćwiczenie / na wypadek drugiego klienta.
 - Odrzucona alternatywa (na MVP): zewnętrzny dostawca tożsamości / OAuth2 (Keycloak, Google) – dodatkowa infrastruktura, a plan zakłada własną rejestrację; logowanie przez Google
   zostaje w backlogu jako ćwiczenie na później.
+
+### Obsługa błędów API
+
+- Wszystkie błędy API w formacie **`ProblemDetail` (RFC 9457)**: `type`, `title`, `status`, `detail` + rozszerzenia.
+- Stabilny kod błędu jako rozszerzenie `errorCode` (np. `EMAIL_TAKEN`, `USERNAME_TAKEN`, `VALIDATION_FAILED`) – frontend opiera się na `errorCode`, nie na tekście `detail`. Błędy
+  walidacji pól jako rozszerzenie z listą par pole → komunikat.
+- Obsługa w `common` (`@RestControllerAdvice`). Błędy Spring Security (401/403) w tym samym formacie przez własne `AuthenticationEntryPoint` i `AccessDeniedHandler` (powstają
+  w filtrach, poza kontrolerami).
+- Odpowiedzi błędów bez szczegółów technicznych (stack trace, komunikaty wyjątków).
+- Język API: **angielski, stały** (`spring.web.locale: en`, `spring.web.locale-resolver: fixed`) – komunikaty walidacji nie zależą od nagłówka `Accept-Language` ani locale
+  maszyny. Tłumaczenia dla użytkownika robi frontend na podstawie `errorCode`.
+- Jeden wyjątek domenowy `DomainException` (w `common`) z `ErrorCode`; każdy `ErrorCode` niesie rodzaj błędu (`ErrorType`: `NOT_FOUND`, `CONFLICT`, …) i domyślny komunikat.
+  Moduły nie zależą od HTTP; mapowanie `ErrorType` → status HTTP – jedna metoda `@ExceptionHandler` w `@RestControllerAdvice` (`extends ResponseEntityExceptionHandler`).
+- Odrzucona alternatywa: osobna podklasa wyjątku na każdy błąd (np. `EmailTakenException`) – więcej klas bez zysku (advice i tak ma jedną metodę dla bazowego wyjątku),
+  kod błędu i status mogą się rozjechać.
+- Odrzucona alternatywa: wyjątki dziedziczące po `ErrorResponseException` (niosące `ProblemDetail`) – krócej, ale warstwa webowa przecieka do modułów domenowych.
+- Odrzucona alternatywa: własny format błędów – wymyślanie standardu na nowo; kody błędów i tak mieszczą się w `ProblemDetail`.
+- Odrzucona alternatywa: domyślne błędy Spring Boota (`/error`) – niespójny format, ryzyko wycieku szczegółów, nieczytelne błędy walidacji.
 
 ### Baza danych i migracje
 
@@ -130,6 +156,16 @@ Wszystkie pytania planu ogólnego i sesji technicznej rozstrzygnięte – patrz 
 - Admin może dodawać przepisy „bazowe/oficjalne" aplikacji.
 - Zwykły user może dodawać własne przepisy i decydować o ich widoczności: `PRIVATE` (tylko dla niego) lub `PUBLIC` (widoczne dla wszystkich).
 - Przy przepisie zawsze widoczna informacja o autorze / pochodzeniu (oficjalny vs. dodany przez użytkownika X).
+- `username` (publiczny nick, nie login – logowanie e-mailem) unikalny bez rozróżniania wielkości liter (unikalny indeks na `lower(username)` – gdy istnieje „Kasia”, nie można
+  dodać „kasia”; zapisywana jest oryginalna pisownia), wartość przycinana z białych znaków, ograniczona długość; na MVP niezmienny po rejestracji.
+- Pierwszy (i na MVP jedyny) `ADMIN` tworzony przy starcie aplikacji (`ApplicationRunner`) z danych ze zmiennych środowiskowych (e-mail, hasło, `username`) – tylko gdy
+  w bazie nie ma jeszcze admina (idempotentnie). Brak zmiennych → brak admina + ostrzeżenie w logu, bez błędu startu. Rejestracja zawsze tworzy `USER`; brak endpointu do
+  zmiany ról na MVP.
+- Odrzucona alternatywa: nieunikalny `username` – dwóch autorów o tym samym nicku nie do odróżnienia przy przepisie.
+- Odrzucona alternatywa: nick z automatycznym dopiskiem (np. `Kasia#4821`) – unikalność bez konfliktów, ale przerost formy na MVP.
+- Odrzucona alternatywa: unikalność `username` z rozróżnianiem wielkości liter – prostsze (zwykły `UNIQUE`), ale „kasia” obok „Kasia” pozwala podszywać się pod autora.
+- Odrzucona alternatywa: admin tworzony migracją Flyway z gotowym hashem hasła – hash w repo, to samo hasło we wszystkich środowiskach, dane środowiskowe wymieszane ze schematem.
+- Odrzucona alternatywa: ręczne nadanie roli w bazie (`UPDATE`) – najprostsze, ale ręczny krok przy każdym nowym środowisku.
 
 ### Przepisy i porcje
 
@@ -214,7 +250,7 @@ Encje, relacje i kierunki referencji. Pełna lista kolumn powstaje w migracjach 
 publiczny `uuid`; `→ xId` = referencja przez `Long` do innego modułu (w bazie zwykły klucz obcy z ograniczeniem – referencja przez ID dotyczy tylko mapowania JPA).
 
 - **`user`**
-  - 🔑 **User**: `email` (unikalny), `passwordHash`, `role` (`USER`/`ADMIN`, jedna rola na użytkownika), `displayName` (nick podawany przy rejestracji – jedyna publicznie
+  - 🔑 **User**: `email` (unikalny), `passwordHash`, `role` (`USER`/`ADMIN`, jedna rola na użytkownika), `username` (nick podawany przy rejestracji, unikalny bez rozróżniania wielkości liter, niezmienny na MVP – jedyna publicznie
     widoczna informacja o autorze; e-mail nigdy nie jest pokazywany publicznie), `createdAt`.
 - **`ingredient`**
   - 🔑 **Ingredient**: `namePl` (unikalna), `fdcId` (unikalny), `usdaDescription` (oryginalny opis z USDA – do weryfikacji mapowania); wartości na 100 g: `kcal`, `protein`,
@@ -283,4 +319,12 @@ Ustalona kolejność (zgodna z naturalnymi zależnościami między modułami):
   flaga `official` ustawiana przez admina, lista zakupów jako snapshot.
 - v0.17 – wyłączenie Open Session In View (`spring.jpa.open-in-view: false`).
 - v0.18 – porządki: usunięcie nieaktualnych znaczników „do doprecyzowania” / „otwarte pytania” w sekcjach 2–5, odnośniki do decyzji z sekcji 6, ujednolicenie widoczności przepisu do `PRIVATE`/`PUBLIC`, poprawa numeracji sekcji.
-
+- v0.19 – moduł 1: `displayName` unikalny (bez rozróżniania wielkości liter) i niezmienny, pierwszy admin tworzony przy starcie ze zmiennych środowiskowych, błędy API
+  w formacie `ProblemDetail` z kodem błędu.
+- v0.20 – dopuszczenie Lomboka (z ograniczeniami na encjach).
+- v0.21 – wyjątki domenowe bez zależności od HTTP: bazowy wyjątek w `common`, mapowanie na `ProblemDetail` w jednym `@RestControllerAdvice`.
+- v0.22 – zmiana nazwy `displayName` → `username` (w kodzie, bazie i planie; znaczenie bez zmian – publiczny nick, logowanie e-mailem).
+- v0.23 – jeden wyjątek `DomainException` z `ErrorCode` (kod niesie rodzaj błędu i domyślny komunikat) zamiast podklas wyjątku na każdy błąd.
+- v0.24 – nazwa pola z kodem błędu w `ProblemDetail`: `errorCode` (zamiast `code`).
+- v0.25 – stały angielski język komunikatów API (locale `en`, resolver `fixed`).
+- v0.26 – polityka haseł: min. 12 znaków, maks. 72 bajty (bcrypt), bez reguł składu i ograniczania znaków (NIST SP 800-63B).

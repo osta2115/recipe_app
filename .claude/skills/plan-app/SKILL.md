@@ -1,8 +1,8 @@
 ---
 name: plan-app
-description: Praca nad planem aplikacji i backlogiem — ustalanie priorytetów, zmiana założeń, dokładanie nowych pomysłów. Proponuje zmiany w docs/plan.md i docs/backlog.md, zapisuje dopiero po akceptacji.
+description: Praca nad planem aplikacji i backlogiem — ustalanie priorytetów, zmiana założeń, dokładanie nowych pomysłów. Proponuje zmiany w docs/plan.md i docs/backlog.md, zapisuje dopiero po akceptacji i nazywa sesję „Plan App - <temat>”.
 argument-hint: "[opcjonalnie: temat, np. „priorytety na następny tydzień” albo „dodaj import przepisów z URL”]"
-allowed-tools: Read, Grep, Glob, Edit(docs/**), Write(docs/**), Bash(git log:*), Bash(git diff:*), Bash(git status:*)
+allowed-tools: Read, Grep, Glob, Edit(docs/**), Write(docs/**), Bash(git log:*), Bash(git diff:*), Bash(git status:*), mcp__ccd_session_mgmt__set_session_title
 ---
 
 # /plan-app — partner do planowania
@@ -22,6 +22,15 @@ Temat od użytkownika: `$ARGUMENTS` (brak → zapytaj, nad czym dziś pracujemy,
 - `docs/backlog.md` — zadania i pomysły z priorytetem i statusem. Tu trafia wszystko „na przyszłość”, „do rozważenia” i kolejność pracy.
 
 Na początku przeczytaj oba pliki w całości. Gdy temat dotyczy stanu kodu (np. „co już jest zrobione”), sprawdź `git log` i strukturę `src/`.
+
+## Tytuł sesji
+
+Gdy znasz temat rozmowy (z argumentu albo po pierwszej odpowiedzi autora), nazwij sesję narzędziem `mcp__ccd_session_mgmt__set_session_title` (`session_id: "self"`):
+
+- `Plan App - <krótki temat>` (np. `Plan App - Priorytety MVP`, `Plan App - Import przepisów z URL`), temat po polsku, maks. ~5 słów.
+- Jeśli temat wyraźnie zmieni się w trakcie rozmowy — zaktualizuj tytuł.
+
+Jeśli narzędzie jest niedostępne albo zmiana zostanie odrzucona — kontynuuj pracę bez tego.
 
 ## Sposób pracy
 

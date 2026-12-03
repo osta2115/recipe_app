@@ -15,7 +15,7 @@ Kolejność zgodna z „Kolejnością budowy backendu” z planu.
 | 0.2 | Model encji / danych (User, Recipe, Ingredient, WeeklyPlan, DayPlan, Meal, ShoppingList, ShoppingListItem…) | done | szkic – plan, sekcja 6 „Model danych (szkic)”; kolumny w migracjach per moduł |
 | 0.3a | Infrastruktura bazy: PostgreSQL w `compose.yaml`, JPA, Flyway (`ddl-auto=validate`), `spring-boot-docker-compose`, Testcontainers | done | bez migracji (pierwsza powstaje w module 1); `open-in-view: false`; zielony `./mvnw verify` |
 | 0.3b | Backend w `compose.yaml` pod osobnym profilem compose | todo | do wyboru: obraz z Dockerfile vs Buildpacks (`spring-boot:build-image`); może poczekać do po module 1 |
-| 1 | Użytkownicy i autentykacja: rejestracja, logowanie, role `USER`/`ADMIN` | todo | pierwsza migracja `V1__create_users.sql`; do ustalenia: czy `displayName` ma być unikalny |
+| 1 | Użytkownicy i autentykacja: rejestracja, logowanie, role `USER`/`ADMIN` | todo | pierwsza migracja `V1__create_users.sql`; decyzje: plan v0.19 (nick, bootstrap admina, `ProblemDetail`); nowe zależności: webmvc, security, validation, spring-security-test |
 | 2a | Decyzja: powiązanie składnika z USDA FDC (lokalna zsynchronizowana lista vs zapytania na żywo) | done | lokalny słownik, import + ponowny import na żądanie admina, wyselekcjonowana lista z ręcznym mapowaniem PL → `fdcId` – plan, sekcja 6 |
 | 2b | Słownik składników + integracja z USDA FoodData Central | todo | |
 | 3 | Przepisy: CRUD, widoczność `PRIVATE`/`PUBLIC`, wartości odżywcze z gramatury i `base_servings`, przeliczanie porcji | todo | do ustalenia (z modułem 4): co z przepisem użytym w czyimś planie, gdy autor go usunie lub zmieni na `PRIVATE` (blokada / soft delete / posiłek traci przepis) |
@@ -43,9 +43,12 @@ Kolejność zgodna z „Kolejnością budowy backendu” z planu.
 | Lista zakupów: przełączanie widoku „zsumowany” / „per przepis” | todo | |
 | Jednostki kuchenne (łyżka, szklanka) i konwersja jednostek | todo | |
 | Funkcje dostępne tylko dla `ADMIN` | todo | jeszcze niesprecyzowane |
+| Nadawanie / odbieranie roli `ADMIN` przez admina | todo | na MVP jeden admin tworzony przy starcie |
+| Zmiana `username` przez użytkownika | todo | na MVP niezmienny; do ustalenia: zwalnianie starego nicku |
 | Reverse proxy (Nginx) i kontener frontendu – etap wdrażania/hostingu | todo | |
 | Współdzielony magazyn sesji – Spring Session JDBC lub Redis – etap wdrażania | todo | potrzebne przy >1 instancji; nowa zależność |
 | Uwierzytelnianie JWT | todo | ćwiczenie / gdy pojawi się drugi klient (np. mobilny) |
 | Logowanie / rejestracja przez Google (OAuth2 / OIDC) | todo | ćwiczenie |
+| Sprawdzanie haseł na liście wycieków (np. Have I Been Pwned, k-anonimowość) | todo | zalecenie NIST SP 800-63B; plan v0.26 |
 | Prywatne składniki użytkownika (ręcznie wpisane wartości na 100 g) | todo | uwaga: widoczność w publicznych przepisach, jakość danych, agregacja listy zakupów |
 | Automatyczne pilnowanie granic modułów (ArchUnit / Spring Modulith) | todo | nowa zależność – wymaga zgody |

@@ -20,12 +20,13 @@ Zakres:
 
 Zależności i konfiguracja — tylko za zgodą:
 - NIE dodajesz, nie usuwasz i nie podbijasz wersji zależności ani pluginów w `pom.xml` bez pytania. Jeśli coś jest potrzebne — powiedz, co, po co i jaka jest alternatywa bez tej biblioteki; dodaj dopiero po zgodzie.
-- Bez Lomboka, MapStructa i podobnych bibliotek generujących kod, dopóki autor ich nie wprowadzi.
+- Biblioteki generujące kod (MapStruct itp.) tylko wtedy, gdy autor je wprowadzi. Co już wprowadzono — sekcja „Wprowadzone za zgodą autora”.
 - Nie zmieniasz wersji Javy ani Spring Boota, nie dodajesz nowych profili, plików konfiguracyjnych ani właściwości w `application.yml` bez uzasadnienia w odpowiedzi.
 
 Styl:
 - Korzystaj z tego, co daje Spring Boot i JDK; trzymaj się istniejących konwencji w kodzie (pakiety, nazewnictwo, styl testów).
 - Nowa logika → test do niej, chyba że autor powie inaczej.
+- Nazwy metod testowych zawsze w konwencji `should…`, np. `shouldRejectTooShortPassword`, `shouldReturnConflictWhenUsernameOrEmailTaken`.
 - Zgodność z `docs/plan.md` — odejście od planu zgłoś wprost, nie zmieniaj założeń po cichu.
 
 Na koniec zawsze:
@@ -39,6 +40,15 @@ Na koniec zawsze:
 - Docelowo: Spring Security, Spring Data JPA, PostgreSQL, Docker (backend + baza), frontend Angular później
 - Pakiet bazowy: `io.github.osta2115.recipeapp`
 - Konfiguracja w YAML (`application.yml`)
+
+## Wprowadzone za zgodą autora
+
+Biblioteki i narzędzia, z których wolno korzystać (dopisujemy przy każdej nowej zgodzie):
+
+- Lombok — konstruktory, loggery itp. Na encjach bez `@Data` / `@EqualsAndHashCode` / `@ToString` (plan, sekcja 6 „Architektura backendu”).
+- Spring Data JPA, Flyway, PostgreSQL, `spring-boot-docker-compose`, Testcontainers — infrastruktura bazy (plan, „Baza danych i migracje”, „Testy”).
+- Spring Web MVC, Spring Security, Bean Validation — moduł 1 (użytkownicy i uwierzytelnianie).
+- `spring-boot-starter-webmvc-test` (`@WebMvcTest`, `MockMvc`), `spring-boot-starter-security-test` (zawiera `spring-security-test`: `csrf()`, `@WithMockUser`; plus autokonfiguracja security w slice'ach testowych) — testy kontrolerów i reguł security.
 
 ## Komendy
 
