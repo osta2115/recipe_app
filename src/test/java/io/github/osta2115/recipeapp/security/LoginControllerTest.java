@@ -1,5 +1,6 @@
 package io.github.osta2115.recipeapp.security;
 
+import io.github.osta2115.recipeapp.user.AuthenticatedUser;
 import io.github.osta2115.recipeapp.user.AuthenticatedUserFixtures;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
@@ -24,13 +25,17 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Slice warstwy webowej: kontroler + prawdziwe reguły security ({@link WebSecurityConfig}).
+ * Wylogowanie obsługuje {@code LogoutFilter} (nie kontroler), ale slice ładuje filtry z tej samej konfiguracji, więc jego testy też są tutaj.
  * Zamockowany jest tylko {@link UserDetailsService} – {@code AuthenticationManager} i {@code PasswordEncoder} są prawdziwe,
  * więc testy sprawdzają faktyczną weryfikację hasła.
  */
@@ -112,7 +117,8 @@ class LoginControllerTest {
         mockMvc.perform(post("/api/auth/login")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(requestJson(EMAIL, PASSWORD)))
-               .andExpect(status().isForbidden());
+               .andExpect(status().isForbidden())
+               .andExpect(jsonPath("$.errorCode").value("INVALID_CSRF_TOKEN"));
 
         verifyNoInteractions(userDetailsService);
     }
@@ -175,9 +181,7 @@ class LoginControllerTest {
                                   .andExpect(status().isOk())
                                   .andReturn();
 
-        Cookie[] csrfCookies = Arrays.stream(result.getResponse().getCookies())
-                                     .filter(cookie -> CSRF_COOKIE.equals(cookie.getName()))
-                                     .toArray(Cookie[]::new);
+        Cookie[] csrfCookies = csrfCookies(result);
 
         assertThat(csrfCookies)
                 .as("stary token usunięty")
@@ -190,11 +194,92 @@ class LoginControllerTest {
                 });
     }
 
+    @Test
+    void shouldReturnNoContentAndDeleteSessionCookieWhenLoggedOut() throws Exception {
+        mockMvc.perform(post("/api/auth/logout")
+                                .with(user(loggedInUser()))
+                                .with(csrf()))
+               .andExpect(status().isNoContent())
+               .andExpect(content().string(""))
+               .andExpect(cookie().maxAge("JSESSIONID", 0));
+    }
+
+    @Test
+    void shouldInvalidateSessionOnLogout() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+
+        mockMvc.perform(post("/api/auth/logout")
+                                .session(session)
+                                .with(user(loggedInUser()))
+                                .with(csrf()))
+               .andExpect(status().isNoContent());
+
+        assertThat(session.isInvalid()).isTrue();
+    }
+
+    @Test
+    void shouldRejectLogoutWithoutCsrfToken() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+
+        mockMvc.perform(post("/api/auth/logout")
+                                .session(session)
+                                .with(user(loggedInUser())))
+               .andExpect(status().isForbidden())
+               .andExpect(jsonPath("$.errorCode").value("INVALID_CSRF_TOKEN"));
+
+        assertThat(session.isInvalid()).isFalse();
+    }
+
+    @Test
+    void shouldReturnNoContentWhenLoggingOutWithoutSession() throws Exception {
+        mockMvc.perform(post("/api/auth/logout")
+                                .with(csrf()))
+               .andExpect(status().isNoContent());
+    }
+
+    /**
+     * Prawdziwe cookie + nagłówek zamiast {@code csrf()} – powód jak w {@link #shouldIssueNewCsrfTokenAfterLogin()}.
+     */
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
+    void shouldIssueNewCsrfTokenAfterLogout() throws Exception {
+        String tokenBeforeLogout = "token-before-logout";
+
+        MvcResult result = mockMvc.perform(post("/api/auth/logout")
+                                                   .with(user(loggedInUser()))
+                                                   .cookie(new Cookie(CSRF_COOKIE, tokenBeforeLogout))
+                                                   .header("X-XSRF-TOKEN", tokenBeforeLogout))
+                                  .andExpect(status().isNoContent())
+                                  .andReturn();
+
+        Cookie[] csrfCookies = csrfCookies(result);
+
+        assertThat(csrfCookies)
+                .as("stary token usunięty")
+                .anySatisfy(cookie -> assertThat(cookie.getMaxAge()).isZero());
+        assertThat(csrfCookies)
+                .as("nowy token w odpowiedzi wylogowania")
+                .anySatisfy(cookie -> {
+                    assertThat(cookie.getMaxAge()).isNotZero();
+                    assertThat(cookie.getValue()).isNotBlank().isNotEqualTo(tokenBeforeLogout);
+                });
+    }
+
     private void givenRegisteredUser() {
         String passwordHash = passwordEncoder.encode(PASSWORD);
         // Nowy obiekt przy każdym wywołaniu – ProviderManager czyści hasło w zwróconym principalu (eraseCredentials).
         given(userDetailsService.loadUserByUsername(EMAIL))
                 .willAnswer(_ -> AuthenticatedUserFixtures.authenticatedUser("test", EMAIL, passwordHash));
+    }
+
+    private static AuthenticatedUser loggedInUser() {
+        return AuthenticatedUserFixtures.authenticatedUser("test", EMAIL, "{bcrypt}hash");
+    }
+
+    private static Cookie[] csrfCookies(MvcResult result) {
+        return Arrays.stream(result.getResponse().getCookies())
+                     .filter(cookie -> CSRF_COOKIE.equals(cookie.getName()))
+                     .toArray(Cookie[]::new);
     }
 
     private static String requestJson(String email, String password) {

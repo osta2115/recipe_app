@@ -118,7 +118,8 @@ class UserControllerTest {
         mockMvc.perform(post("/api/auth/register")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(requestJson("test", "test@test.xd", "essssssssssaa  xd")))
-               .andExpect(status().isForbidden());
+               .andExpect(status().isForbidden())
+               .andExpect(jsonPath("$.errorCode").value("INVALID_CSRF_TOKEN"));
 
         verifyNoInteractions(userService);
     }
