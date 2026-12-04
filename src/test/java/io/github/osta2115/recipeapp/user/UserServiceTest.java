@@ -15,6 +15,7 @@ import java.time.ZoneOffset;
 
 import static io.github.osta2115.recipeapp.common.ErrorCode.EMAIL_TAKEN;
 import static io.github.osta2115.recipeapp.common.ErrorCode.USERNAME_TAKEN;
+import static io.github.osta2115.recipeapp.user.UserRole.ADMIN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -81,6 +82,61 @@ class UserServiceTest {
 
         assertThatExceptionOfType(DomainException.class)
                 .isThrownBy(() -> userService.register(REQUEST))
+                .satisfies(exception -> assertThat(exception.getErrorCode()).isEqualTo(EMAIL_TAKEN));
+
+        verify(repository, never()).save(any());
+        verifyNoInteractions(passwordEncoder);
+    }
+
+    @Test
+    void shouldSaveFirstAdminWithHashedPassword() {
+        given(repository.existsByRole(ADMIN)).willReturn(false);
+        given(passwordEncoder.encode("essssssssssaa  xd")).willReturn("{bcrypt}hash");
+
+        userService.registerFirstAdmin(REQUEST);
+
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        verify(repository).save(captor.capture());
+        User saved = captor.getValue();
+
+        assertThat(saved.getRole()).isEqualTo(ADMIN);
+        assertThat(saved.getUsername()).isEqualTo("test");
+        assertThat(saved.getEmail()).isEqualTo("test@test.xd");
+        assertThat(saved.getPasswordHash()).isEqualTo("{bcrypt}hash");
+        assertThat(saved.getCreatedAt()).isEqualTo(NOW);
+        assertThat(saved.getUuid()).isNotNull();
+    }
+
+    @Test
+    void shouldSkipFirstAdminWhenAdminAlreadyExists() {
+        given(repository.existsByRole(ADMIN)).willReturn(true);
+
+        userService.registerFirstAdmin(REQUEST);
+
+        verify(repository, never()).save(any());
+        verifyNoInteractions(passwordEncoder);
+    }
+
+    @Test
+    void shouldRejectFirstAdminWhenUsernameTaken() {
+        given(repository.existsByRole(ADMIN)).willReturn(false);
+        given(repository.existsByUsernameIgnoreCase("test")).willReturn(true);
+
+        assertThatExceptionOfType(DomainException.class)
+                .isThrownBy(() -> userService.registerFirstAdmin(REQUEST))
+                .satisfies(exception -> assertThat(exception.getErrorCode()).isEqualTo(USERNAME_TAKEN));
+
+        verify(repository, never()).save(any());
+        verifyNoInteractions(passwordEncoder);
+    }
+
+    @Test
+    void shouldRejectFirstAdminWhenEmailTaken() {
+        given(repository.existsByRole(ADMIN)).willReturn(false);
+        given(repository.existsByEmailIgnoreCase("test@test.xd")).willReturn(true);
+
+        assertThatExceptionOfType(DomainException.class)
+                .isThrownBy(() -> userService.registerFirstAdmin(REQUEST))
                 .satisfies(exception -> assertThat(exception.getErrorCode()).isEqualTo(EMAIL_TAKEN));
 
         verify(repository, never()).save(any());

@@ -21,7 +21,7 @@ class UserController {
     @ResponseStatus(HttpStatus.CREATED)
     @PostMapping("/register")
     UserRegistrationResponse register(@RequestBody @Valid UserRegistrationRequest request) {
-        log.info("Register user: {}", request.username());
+        log.info("Register user with username: {}", request.username());
         return userService.register(request);
     }
 }

@@ -18,6 +18,6 @@ public final class AuthenticatedUserFixtures {
     }
 
     static User user(String username, String email, String passwordHash) {
-        return new User(CREATED_AT, username, email, passwordHash);
+        return User.createUser(CREATED_AT, username, email, passwordHash);
     }
 }

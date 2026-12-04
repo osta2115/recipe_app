@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
+import static io.github.osta2115.recipeapp.user.UserRole.ADMIN;
 import static io.github.osta2115.recipeapp.user.UserRole.USER;
 
 @Entity
@@ -51,13 +52,21 @@ class User {
     @Column(name = "password_hash")
     private String passwordHash;
 
-    User(Instant createdAt, String username, String email, String passwordHash) {
+    private User(Instant createdAt, String username, UserRole role, String email, String passwordHash) {
         this.uuid = UuidV7.generate();
         this.createdAt = createdAt;
         this.username = username;
-        this.role = USER;
+        this.role = role;
         this.email = email;
         this.passwordHash = passwordHash;
+    }
+
+    static User createAdmin(Instant createdAt, String username, String email, String passwordHash) {
+        return new User(createdAt, username, ADMIN, email, passwordHash);
+    }
+
+    static User createUser(Instant createdAt, String username, String email, String passwordHash) {
+        return new User(createdAt, username, USER, email, passwordHash);
     }
 
     @Override
