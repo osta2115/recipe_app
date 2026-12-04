@@ -44,7 +44,7 @@ class AdminInitializationRunnerTest {
         run(new AdminProperties(" Admin@Test.XD ", PASSWORD, " admin "));
 
         ArgumentCaptor<UserRegistrationRequest> captor = ArgumentCaptor.forClass(UserRegistrationRequest.class);
-        verify(userService).registerFirstAdmin(captor.capture());
+        verify(userService).registerInitialAdmin(captor.capture());
         assertThat(captor.getValue()
                          .email()).isEqualTo("admin@test.xd");
         assertThat(captor.getValue()

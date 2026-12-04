@@ -52,7 +52,8 @@ public class WebSecurityConfig {
         http.httpBasic(AbstractHttpConfigurer::disable);
 
         // 401/403 z filtrów w formacie ProblemDetail (plan, „Obsługa błędów API”). Bez formLogin/httpBasic domyślny
-        // entry point zwracałby 403 zamiast 401. CsrfFilter i LogoutFilter biorą AccessDeniedHandler stąd.
+        // entry point zwracałby 403 zamiast 401. CsrfFilter bierze AccessDeniedHandler stąd
+        // (także dla wylogowania – stoi przed LogoutFilter).
         http.exceptionHandling(exceptions -> exceptions
                 .authenticationEntryPoint(new ProblemDetailAuthenticationEntryPoint(handlerExceptionResolver))
                 .accessDeniedHandler(new ProblemDetailAccessDeniedHandler(handlerExceptionResolver)));

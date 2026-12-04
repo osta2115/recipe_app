@@ -42,7 +42,7 @@ class AdminInitializationRunner implements ApplicationRunner {
 
         UserRegistrationRequest adminRequest = adminProperties.toRegistrationRequest();
         validate(adminRequest);
-        userService.registerFirstAdmin(adminRequest);
+        userService.registerInitialAdmin(adminRequest);
     }
 
     private void validate(UserRegistrationRequest adminRequest) {

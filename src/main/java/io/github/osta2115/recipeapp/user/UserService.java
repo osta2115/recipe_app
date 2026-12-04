@@ -24,22 +24,20 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
 
     @Transactional
-    void registerFirstAdmin(UserRegistrationRequest adminRequest) {
-        String email = adminRequest.email();
-        String username = adminRequest.username();
-        boolean exists = repository.existsByRole(ADMIN);
-        log.info("Register first Admin with username: {}", username);
-
-        if (exists) {
-            log.info("First Admin already exists");
+    void registerInitialAdmin(UserRegistrationRequest adminRequest) {
+        if (repository.existsByRole(ADMIN)) {
+            log.info("Admin already exists - skipping initial admin creation");
             return;
         }
 
+        String email = adminRequest.email();
+        String username = adminRequest.username();
         rejectTakenUsernameOrEmail(username, email);
 
         String passwordHash = passwordEncoder.encode(adminRequest.password());
-        User userAdmin = User.createAdmin(Instant.now(clock), username, email, passwordHash);
-        repository.save(userAdmin);
+        User admin = User.createAdmin(Instant.now(clock), username, email, passwordHash);
+        repository.save(admin);
+        log.info("Initial admin registered: uuid={}, username={}", admin.getUuid(), username);
     }
 
     @Transactional
@@ -52,6 +50,7 @@ public class UserService {
         String passwordHash = passwordEncoder.encode(request.password());
         User user = User.createUser(Instant.now(clock), username, email, passwordHash);
         repository.save(user);
+        log.info("User registered: uuid={}, username={}", user.getUuid(), username);
         return UserRegistrationResponse.from(user);
     }
 
@@ -60,12 +59,12 @@ public class UserService {
         boolean existsByEmail = repository.existsByEmailIgnoreCase(email);
 
         if (existsByUsername) {
-            log.info("User: {} already exists by username", username);
+            log.info("Registration rejected: username already taken (username: {})", username);
             throw new DomainException(USERNAME_TAKEN);
         }
 
         if (existsByEmail) {
-            log.info("User: {} already exists by email", username);
+            log.info("Registration rejected: email already taken (username: {})", username);
             throw new DomainException(EMAIL_TAKEN);
         }
     }

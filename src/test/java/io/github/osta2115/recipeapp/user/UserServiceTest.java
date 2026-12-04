@@ -89,11 +89,11 @@ class UserServiceTest {
     }
 
     @Test
-    void shouldSaveFirstAdminWithHashedPassword() {
+    void shouldSaveInitialAdminWithHashedPassword() {
         given(repository.existsByRole(ADMIN)).willReturn(false);
         given(passwordEncoder.encode("essssssssssaa  xd")).willReturn("{bcrypt}hash");
 
-        userService.registerFirstAdmin(REQUEST);
+        userService.registerInitialAdmin(REQUEST);
 
         ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
         verify(repository).save(captor.capture());
@@ -108,22 +108,22 @@ class UserServiceTest {
     }
 
     @Test
-    void shouldSkipFirstAdminWhenAdminAlreadyExists() {
+    void shouldSkipInitialAdminWhenAdminAlreadyExists() {
         given(repository.existsByRole(ADMIN)).willReturn(true);
 
-        userService.registerFirstAdmin(REQUEST);
+        userService.registerInitialAdmin(REQUEST);
 
         verify(repository, never()).save(any());
         verifyNoInteractions(passwordEncoder);
     }
 
     @Test
-    void shouldRejectFirstAdminWhenUsernameTaken() {
+    void shouldRejectInitialAdminWhenUsernameTaken() {
         given(repository.existsByRole(ADMIN)).willReturn(false);
         given(repository.existsByUsernameIgnoreCase("test")).willReturn(true);
 
         assertThatExceptionOfType(DomainException.class)
-                .isThrownBy(() -> userService.registerFirstAdmin(REQUEST))
+                .isThrownBy(() -> userService.registerInitialAdmin(REQUEST))
                 .satisfies(exception -> assertThat(exception.getErrorCode()).isEqualTo(USERNAME_TAKEN));
 
         verify(repository, never()).save(any());
@@ -131,12 +131,12 @@ class UserServiceTest {
     }
 
     @Test
-    void shouldRejectFirstAdminWhenEmailTaken() {
+    void shouldRejectInitialAdminWhenEmailTaken() {
         given(repository.existsByRole(ADMIN)).willReturn(false);
         given(repository.existsByEmailIgnoreCase("test@test.xd")).willReturn(true);
 
         assertThatExceptionOfType(DomainException.class)
-                .isThrownBy(() -> userService.registerFirstAdmin(REQUEST))
+                .isThrownBy(() -> userService.registerInitialAdmin(REQUEST))
                 .satisfies(exception -> assertThat(exception.getErrorCode()).isEqualTo(EMAIL_TAKEN));
 
         verify(repository, never()).save(any());

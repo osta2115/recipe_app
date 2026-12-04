@@ -13,7 +13,9 @@ Notatki do nauki: jak coś działa, pułapki, na które trafiłem, i dlaczego zr
 - [CSRF](#csrf)
 - [Sesja i cookie: `/me`, `HttpOnly`, `Secure`, `SameSite`](#sesja-i-cookie-me-httponly-secure-samesite)
 - [Logowanie przez własny endpoint JSON](#logowanie-przez-własny-endpoint-json)
+- [Wylogowanie (`LogoutFilter`)](#wylogowanie-logoutfilter)
 - [Obsługa błędów: `ProblemDetail`](#obsługa-błędów-problemdetail)
+- [Konfiguracja: `@ConfigurationProperties` i zmienne środowiskowe](#konfiguracja-configurationproperties-i-zmienne-środowiskowe)
 - [Testy: slice'y i repozytoria](#testy-slicey-i-repozytoria)
 
 ---
@@ -228,6 +230,13 @@ Gdy reguła ogólna stoi wyżej niż szczegółowa, szczegółowa nigdy nie zadz
 - Po ich wyłączeniu zostaje domyślny `Http403ForbiddenEntryPoint`.
 - Rozwiązanie: `exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))`.
 - 401 = „nie wiem, kim jesteś” (zaloguj się), 403 = „wiem, ale nie wolno ci”. Frontend reaguje na nie inaczej.
+- Później `HttpStatusEntryPoint` zastąpiony wersją z `ProblemDetail` – patrz „Obsługa błędów: `ProblemDetail`”.
+
+**`AuthenticationEntryPoint` vs `AccessDeniedHandler`:**
+
+- `AuthenticationEntryPoint` – niezalogowany na chronionym zasobie; woła go `ExceptionTranslationFilter`.
+- `AccessDeniedHandler` – zalogowany bez uprawnień **oraz błędy CSRF**: `CsrfFilter` woła go bezpośrednio, także dla niezalogowanych. Chroni też wylogowanie, bo stoi w łańcuchu przed `LogoutFilter` (sam `LogoutFilter` nie ma `AccessDeniedHandler` i niczego nie odrzuca).
+- `commence` (metoda entry pointu) = „rozpocznij uwierzytelnianie”: `formLogin` – przekierowanie na stronę logowania, `httpBasic` – 401 + `WWW-Authenticate: Basic` (okienko przeglądarki), OAuth2 – przekierowanie do dostawcy. W REST API nie ma czego rozpoczynać – po prostu 401, ekran logowania pokazuje frontend.
 
 **`DelegatingPasswordEncoder` zamiast `BCryptPasswordEncoder`:**
 
@@ -315,6 +324,10 @@ Bez nagłówka `X-XSRF-TOKEN` → 403.
 
 **Pułapka – reverse proxy z TLS:** Nginx kończy HTTPS i przekazuje żądanie do Springa zwykłym HTTP, więc dla Springa `request.isSecure()` = `false`. `JSESSIONID` tego nie odczuje (`Secure` wpisane w konfiguracji), ale `XSRF-TOKEN` dostaje `Secure` tylko przy żądaniu uznanym za HTTPS. Rozwiązanie: proxy dopisuje `X-Forwarded-Proto: https`, a `server.forward-headers-strategy` każe Springowi tym nagłówkom ufać.
 
+**`server.servlet.session.cookie.*` dotyczy tylko `JSESSIONID`.** To cookie tworzy serwer (Tomcat) przy zakładaniu sesji. `XSRF-TOKEN` tworzy `CookieCsrfTokenRepository` Spring Security z własnymi ustawieniami (`setCookieCustomizer(...)`) – właściwości z YAML-a go nie obejmują.
+
+**Flag cookie sesji nie sprawdzi MockMvc** – w `@WebMvcTest` nie ma serwera, więc nie powstaje `JSESSIONID`. Test flag tylko z prawdziwym serwerem: `@SpringBootTest(webEnvironment = RANDOM_PORT)`.
+
 ---
 
 ## Logowanie przez własny endpoint JSON
@@ -351,6 +364,26 @@ Bez nagłówka `X-XSRF-TOKEN` → 403.
 **`csrf.spa()` tworzy własne repozytorium tokenów** – żeby strategia po logowaniu działała na tym samym, trzeba je nadpisać beanem: `csrf.spa().csrfTokenRepository(bean)`. Beany `CsrfTokenRepository` i `SessionAuthenticationStrategy` nie są automatycznie wpinane w filtry.
 
 **Pułapka: `@RestController("/api/auth")` nie ustawia ścieżki** – wartość adnotacji to nazwa beana. Ścieżka: `@RequestMapping`.
+
+---
+
+## Wylogowanie (`LogoutFilter`)
+
+*(2026-12-04, zadanie 1)*
+
+**`/logout` jest domyślnie włączony** – bez konfiguracji `POST /logout` wyloguje i odpowie 302 na `/login?logout` (strona, której w API nie ma). Trzeba go przestawić (`http.logout(l -> l.logoutUrl(...))`) albo wyłączyć.
+
+**Co `LogoutFilter` robi sam:**
+
+- `SecurityContextLogoutHandler` – unieważnia sesję i czyści `SecurityContext`.
+- `CsrfLogoutHandler` – usuwa token CSRF (`saveToken(null)` → cookie z `Max-Age=0`); dokłada go automatycznie `CsrfConfigurer`.
+- CSRF obowiązuje – `CsrfFilter` stoi przed `LogoutFilter` (obca strona nie wyloguje użytkownika).
+- `permitAll` dla URL-a wylogowania niepotrzebny – filtr działa przed autoryzacją.
+- `deleteCookies("JSESSIONID")` – opcjonalnie; sesja i tak unieważniona, ale przeglądarka nie trzyma cookie z martwym ID.
+
+**Pułapka: `CsrfLogoutHandler` tylko usuwa token.** W odróżnieniu od `CsrfAuthenticationStrategy` przy logowaniu nie podstawia nowego, leniwego tokenu do atrybutu żądania – odczyt atrybutu (sztuczka z logowania) zwróci stary token i nowe cookie nie powstanie. Trzeba jawnie: `repository.generateToken(request)` + `repository.saveToken(token, request, response)` we własnym `LogoutSuccessHandler`. Success handler działa po wszystkich `LogoutHandler`-ach, więc kolejność „usuń stary → zapisz nowy” jest pewna (kolejny `addLogoutHandler` zależałby od kolejności konfiguratorów).
+
+**Wylogowanie bez sesji też zwraca 204** – filtr nie sprawdza, czy ktoś był zalogowany; operacja idempotentna, frontend nie obsługuje błędu przy wygasłej sesji. `authentication` w success handlerze jest wtedy `null` (`@Nullable`).
 
 ---
 
@@ -391,7 +424,45 @@ Bez nagłówka `X-XSRF-TOKEN` → 403.
 
 **Błędy Spring Security (401/403) nie trafiają do `@RestControllerAdvice`** – powstają w filtrach, zanim żądanie dotrze do kontrolera. Ten sam format dają im własne `AuthenticationEntryPoint` i `AccessDeniedHandler`.
 
+- **Jak:** handler przekazuje `new DomainException(kod)` do `HandlerExceptionResolver` (`resolver.resolveException(request, response, null, exception)`) – odpowiedź buduje to samo advice co dla kontrolerów, a `common` nie zależy od Spring Security.
+- **Pułapka:** wstrzyknięcie wymaga `@Qualifier("handlerExceptionResolver")` – `DefaultErrorAttributes` też implementuje `HandlerExceptionResolver`.
+- **Dlaczego nie ręczna serializacja w handlerze:** format powstawałby w drugim miejscu, a mapper bez konfiguracji Springa zagnieżdża rozszerzenia w `"properties": {...}` zamiast płasko.
+- **Osobny `INVALID_CSRF_TOKEN` (rozpoznanie: `exception instanceof CsrfException`)** – przy nim frontend może pobrać nowy token i ponowić żądanie; przy `ACCESS_DENIED` nie ma to sensu.
+
+**Pułapka: `resolveException(...)` zwraca `null` → klient dostaje 200 z pustą treścią.**
+
+- `null` = żaden resolver nie obsłużył wyjątku i nic nie zapisano do odpowiedzi. Entry point / handler kończy łańcuch filtrów, więc kontener wysyła domyślny status 200 – odmowa dostępu wygląda jak sukces (frontend nie przejdzie do logowania, monitoring pokaże 200).
+- Kiedy: advice zawężone (`@RestControllerAdvice(basePackages = ...)`) – przy `handler = null` przestaje się stosować; brak advice w kontekście (wąski slice testowy, refaktoryzacja); zmieniony `@ExceptionHandler`; wyjątek w samym handlerze (resolver loguje „Failure in @ExceptionHandler” i zwraca `null`).
+- Rozwiązanie – fallback: `if (resolved == null && !response.isCommitted()) response.setStatus(401 / 403)`.
+- **`setStatus`, nie `sendError`:** `sendError` uruchamia przekierowanie kontenera na `/error`, które znowu przechodzi przez security – u nas `denyAll()`, czyli kolejna odmowa i niezrozumiałe logi.
+- **`!response.isCommitted()`:** po wysłaniu nagłówków statusu nie da się zmienić – fallback tylko, gdy jeszcze można.
+
 **Nie zwracać szczegółów technicznych** (stack trace, komunikaty wyjątków z bazy, nazwy constraintów) – to wyciek informacji o systemie.
+
+---
+
+## Konfiguracja: `@ConfigurationProperties` i zmienne środowiskowe
+
+*(2026-12-04, zadanie 1 – pierwszy admin)*
+
+**Relaxed binding:** rekord `@ConfigurationProperties(prefix = "app.admin")` sam dostaje wartości ze zmiennych środowiskowych `APP_ADMIN_EMAIL`, `APP_ADMIN_PASSWORD`, `APP_ADMIN_USERNAME` (wielkie litery, `_` zamiast `.`). Nic nie trzeba wpisywać do `application.yml`. Brak zmiennej → pole `null`.
+
+**`${X}` bez wartości domyślnej wywala start**, gdy zmiennej brak. Dla ustawień opcjonalnych (admin może nie być skonfigurowany) lepszy rekord `@ConfigurationProperties` i jawna obsługa `null`. Wariant `${X:}` z pustym domyślnym działa, ale łamie zasadę „placeholdery sekretów bez wartości domyślnych”.
+
+**Rejestracja rekordu package-private:** `@EnableConfigurationProperties(AdminProperties.class)` musi stać w tym samym pakiecie (np. na runnerze z `@Component`) – klasa główna aplikacji go nie widzi. `@ConfigurationPropertiesScan` na klasie głównej też działa, ale skanuje cały projekt dla jednej klasy.
+
+**Domyślny `toString()` rekordu wypisuje wszystkie pola** – z hasłem. Wystarczy `log.info("{}", properties)` albo komunikat wyjątku i sekret ląduje w logach. Rekord z sekretem → własny `toString()` bez niego (to samo dla DTO z hasłem, np. `LoginRequest`).
+
+**Bean Validation sama działa tylko przy `@Valid` w kontrolerze.** Obiekt zbudowany ręcznie (np. z konfiguracji) trzeba sprawdzić jawnie: wstrzyknięty `jakarta.validation.Validator` → `validator.validate(obj)` → przy niepustym wyniku wyjątek z listą `pole: komunikat` (bez wartości – mogą być sekretem). Te same adnotacje co w DTO = te same reguły (np. polityka haseł dla admina).
+
+**`ApplicationRunner` uruchamia się w każdym `@SpringBootTest`** – brak opcjonalnej konfiguracji nie może wywalać startu, inaczej pada np. test „context loads”.
+
+**Zmienne w dev:**
+
+- IntelliJ: Run → Edit Configurations → *Environment variables* (`A=1;B=2`, spacje w wartościach bez cudzysłowów); zostaje lokalnie w `.idea/`.
+- Terminal: `APP_ADMIN_EMAIL=... ./mvnw spring-boot:run` (jednorazowo) albo `export` na sesję; wartość ze spacjami w apostrofach.
+- Plik `.env` przez `spring.config.import: optional:file:.env[.properties]` wymaga kluczy w formie właściwości (`app.admin.email=...`) – format `APP_ADMIN_EMAIL` Spring tłumaczy tylko dla prawdziwych zmiennych środowiskowych.
+- Na produkcji: `environment:` / `env_file: .env` w `compose.yaml` (`.env` w `.gitignore`).
 
 ---
 
@@ -405,7 +476,16 @@ Bez nagłówka `X-XSRF-TOKEN` → 403.
 
 - Objaw: test z prawdziwym cookie `XSRF-TOKEN` + nagłówkiem przechodzi uruchomiony osobno, a w całej klasie dostaje 403.
 - Przyczyna: `csrf()` na stałe podmienia repozytorium tokenów we współdzielonym `CsrfFilter` (na wersję trzymającą token w sesji), a kontekst testowy jest cache'owany.
-- Rozwiązanie: `@DirtiesContext(methodMode = BEFORE_METHOD)` na teście, który potrzebuje prawdziwego repozytorium cookie.
+- **Rozwiązanie zalecane: własny `RequestPostProcessor`** zamiast `csrf()` – ustawia prawdziwe cookie `XSRF-TOKEN` i ten sam token w nagłówku `X-XSRF-TOKEN`, jak przeglądarka. Repozytorium w `CsrfFilter` nie jest podmieniane, więc `@DirtiesContext` niepotrzebny, a testy nie zależą od kolejności (przykład: `csrfToken()` w `LoginControllerTest`).
+- Pułapka w takim post-processorze: `request.setCookies(...)` **zastępuje** wszystkie cookie żądania – trzeba dokładać: `request.setCookies(ObjectUtils.addObjectToArray(request.getCookies(), cookie))`.
+- Wyjście awaryjne: `@DirtiesContext(methodMode = BEFORE_METHOD)` na teście, który potrzebuje prawdziwego repozytorium cookie (świeży kontekst = wolniejsze testy).
+- Ślad zostaje też w **innych klasach testowych** z tym samym kontekstem – ta sama konfiguracja (`@WebMvcTest(X.class)` + `@Import` + `@MockitoBean`) to ten sam klucz cache'u. Przykład: `csrf().useInvalidToken()` w `SecurityErrorResponseTest` sprawił, że `CsrfControllerTest` przestał dostawać cookie `XSRF-TOKEN`. Zły token lepiej podać prawdziwym cookie + niepasującym nagłówkiem `X-XSRF-TOKEN`.
+
+**Pułapka: `@AuthenticationPrincipal` po cichu zwraca `null` przy innym typie principala.**
+
+- Objaw: NPE w kontrolerze w teście z `@WithMockUser`.
+- Przyczyna: `@WithMockUser` tworzy springowego `User`, nie własną klasę principala; resolver przy niezgodnym typie podaje `null`.
+- Rozwiązanie: `.with(user(twójUserDetails))` z `SecurityMockMvcRequestPostProcessors` (przyjmuje dowolny `UserDetails`), a w kontrolerze `@AuthenticationPrincipal(errorOnInvalidType = true)` – zły typ rzuca `ClassCastException` z czytelnym komunikatem zamiast `null` (fail fast).
 
 **Pułapka: w MockMvc ID sesji nie zmienia się po logowaniu.** Od Spring 7.1 `MockHttpServletRequest.isRequestedSessionIdValid()` = `true` tylko, gdy żądanie niesie ID sesji (jak przeglądarka w `JSESSIONID`). Bez tego `ChangeSessionIdAuthenticationStrategy` uznaje, że nie ma czego chronić. W teście: `.with(request -> { request.setRequestedSessionId(session.getId()); return request; })`.
 

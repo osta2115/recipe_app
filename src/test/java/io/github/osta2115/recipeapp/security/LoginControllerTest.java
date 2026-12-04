@@ -13,10 +13,11 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.util.ObjectUtils;
 
 import java.util.Arrays;
 
@@ -24,7 +25,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -38,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Wylogowanie obsługuje {@code LogoutFilter} (nie kontroler), ale slice ładuje filtry z tej samej konfiguracji, więc jego testy też są tutaj.
  * Zamockowany jest tylko {@link UserDetailsService} – {@code AuthenticationManager} i {@code PasswordEncoder} są prawdziwe,
  * więc testy sprawdzają faktyczną weryfikację hasła.
+ * Token CSRF wysyłany helperem {@link #csrfToken()}, nie {@code csrf()} – powód w jego javadocu.
  */
 @WebMvcTest(LoginController.class)
 @Import(WebSecurityConfig.class)
@@ -46,6 +47,8 @@ class LoginControllerTest {
     private static final String EMAIL = "test@test.xd";
     private static final String PASSWORD = "correct horse battery staple";
     private static final String CSRF_COOKIE = "XSRF-TOKEN";
+    private static final String CSRF_HEADER = "X-XSRF-TOKEN";
+    private static final String DEFAULT_CSRF_TOKEN = "test-csrf-token";
 
     @Autowired
     MockMvc mockMvc;
@@ -61,7 +64,7 @@ class LoginControllerTest {
         givenRegisteredUser();
 
         mockMvc.perform(post("/api/auth/login")
-                                .with(csrf())
+                                .with(csrfToken())
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(requestJson(EMAIL, PASSWORD)))
                .andExpect(status().isOk())
@@ -78,7 +81,7 @@ class LoginControllerTest {
         givenRegisteredUser();
 
         mockMvc.perform(post("/api/auth/login")
-                                .with(csrf())
+                                .with(csrfToken())
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(requestJson(EMAIL, "wrong password here")))
                .andExpect(status().isUnauthorized())
@@ -91,7 +94,7 @@ class LoginControllerTest {
         given(userDetailsService.loadUserByUsername(anyString())).willThrow(new UsernameNotFoundException("User not found"));
 
         mockMvc.perform(post("/api/auth/login")
-                                .with(csrf())
+                                .with(csrfToken())
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(requestJson("unknown@test.xd", PASSWORD)))
                .andExpect(status().isUnauthorized())
@@ -102,7 +105,7 @@ class LoginControllerTest {
     @Test
     void shouldReturnBadRequestWhenEmailBlank() throws Exception {
         mockMvc.perform(post("/api/auth/login")
-                                .with(csrf())
+                                .with(csrfToken())
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(requestJson("", PASSWORD)))
                .andExpect(status().isBadRequest())
@@ -128,7 +131,7 @@ class LoginControllerTest {
         givenRegisteredUser();
 
         MvcResult result = mockMvc.perform(post("/api/auth/login")
-                                                   .with(csrf())
+                                                   .with(csrfToken())
                                                    .contentType(MediaType.APPLICATION_JSON)
                                                    .content(requestJson(EMAIL, PASSWORD)))
                                   .andExpect(status().isOk())
@@ -154,7 +157,7 @@ class LoginControllerTest {
                                     request.setRequestedSessionId(session.getId());
                                     return request;
                                 })
-                                .with(csrf())
+                                .with(csrfToken())
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(requestJson(EMAIL, PASSWORD)))
                .andExpect(status().isOk());
@@ -162,20 +165,13 @@ class LoginControllerTest {
         assertThat(session.getId()).isNotEqualTo(sessionIdBeforeLogin);
     }
 
-    /**
-     * Prawdziwe cookie + nagłówek zamiast {@code csrf()}. Post-processor {@code csrf()} na stałe podmienia repozytorium
-     * tokenów we współdzielonym {@code CsrfFilter} (na wersję trzymającą token w sesji), więc po innych testach tej klasy
-     * filtr nie czytałby cookie i zwróciłby 403. Stąd świeży kontekst przed tym testem.
-     */
     @Test
-    @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
     void shouldIssueNewCsrfTokenAfterLogin() throws Exception {
         givenRegisteredUser();
         String tokenBeforeLogin = "token-before-login";
 
         MvcResult result = mockMvc.perform(post("/api/auth/login")
-                                                   .cookie(new Cookie(CSRF_COOKIE, tokenBeforeLogin))
-                                                   .header("X-XSRF-TOKEN", tokenBeforeLogin)
+                                                   .with(csrfToken(tokenBeforeLogin))
                                                    .contentType(MediaType.APPLICATION_JSON)
                                                    .content(requestJson(EMAIL, PASSWORD)))
                                   .andExpect(status().isOk())
@@ -198,7 +194,7 @@ class LoginControllerTest {
     void shouldReturnNoContentAndDeleteSessionCookieWhenLoggedOut() throws Exception {
         mockMvc.perform(post("/api/auth/logout")
                                 .with(user(loggedInUser()))
-                                .with(csrf()))
+                                .with(csrfToken()))
                .andExpect(status().isNoContent())
                .andExpect(content().string(""))
                .andExpect(cookie().maxAge("JSESSIONID", 0));
@@ -211,7 +207,7 @@ class LoginControllerTest {
         mockMvc.perform(post("/api/auth/logout")
                                 .session(session)
                                 .with(user(loggedInUser()))
-                                .with(csrf()))
+                                .with(csrfToken()))
                .andExpect(status().isNoContent());
 
         assertThat(session.isInvalid()).isTrue();
@@ -233,22 +229,17 @@ class LoginControllerTest {
     @Test
     void shouldReturnNoContentWhenLoggingOutWithoutSession() throws Exception {
         mockMvc.perform(post("/api/auth/logout")
-                                .with(csrf()))
+                                .with(csrfToken()))
                .andExpect(status().isNoContent());
     }
 
-    /**
-     * Prawdziwe cookie + nagłówek zamiast {@code csrf()} – powód jak w {@link #shouldIssueNewCsrfTokenAfterLogin()}.
-     */
     @Test
-    @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
     void shouldIssueNewCsrfTokenAfterLogout() throws Exception {
         String tokenBeforeLogout = "token-before-logout";
 
         MvcResult result = mockMvc.perform(post("/api/auth/logout")
                                                    .with(user(loggedInUser()))
-                                                   .cookie(new Cookie(CSRF_COOKIE, tokenBeforeLogout))
-                                                   .header("X-XSRF-TOKEN", tokenBeforeLogout))
+                                                   .with(csrfToken(tokenBeforeLogout)))
                                   .andExpect(status().isNoContent())
                                   .andReturn();
 
@@ -274,6 +265,24 @@ class LoginControllerTest {
 
     private static AuthenticatedUser loggedInUser() {
         return AuthenticatedUserFixtures.authenticatedUser("test", EMAIL, "{bcrypt}hash");
+    }
+
+    private static RequestPostProcessor csrfToken() {
+        return csrfToken(DEFAULT_CSRF_TOKEN);
+    }
+
+    /**
+     * Token CSRF jak z przeglądarki: cookie {@code XSRF-TOKEN} + ta sama wartość w nagłówku {@code X-XSRF-TOKEN}.
+     * Zamiast {@code csrf()}, który na stałe podmienia repozytorium tokenów we współdzielonym {@code CsrfFilter}
+     * i wymuszał {@code @DirtiesContext} w testach sprawdzających prawdziwe cookie.
+     */
+    private static RequestPostProcessor csrfToken(String token) {
+        return request -> {
+            // setCookies zastępuje wszystkie cookie żądania – dokładamy nowe do istniejących.
+            request.setCookies(ObjectUtils.addObjectToArray(request.getCookies(), new Cookie(CSRF_COOKIE, token)));
+            request.addHeader(CSRF_HEADER, token);
+            return request;
+        };
     }
 
     private static Cookie[] csrfCookies(MvcResult result) {
