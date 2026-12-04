@@ -298,7 +298,16 @@ curl -i -b cookies.txt -H "X-XSRF-TOKEN: $(awk '/XSRF-TOKEN/ {print $7}' cookies
 
 Bez nagłówka `X-XSRF-TOKEN` → 403.
 
-**Po zalogowaniu token się zmienia** (żeby token znany sprzed logowania był bezużyteczny) – przy własnym logowaniu JSON trzeba o to zadbać jawnie.
+**Po zalogowaniu token się zmienia** (nowe cookie – token sprzed logowania przestaje pasować do cookie przeglądarki) – przy własnym logowaniu JSON trzeba o to zadbać jawnie.
+
+**`CookieCsrfTokenRepository` nie trzyma stanu – serwer nie pamięta wydanych tokenów.**
+
+- Walidacja to tylko porównanie: wartość cookie `XSRF-TOKEN` = wartość nagłówka `X-XSRF-TOKEN`. Serwer nie wie, czy token jest „stary”.
+- Rotacja po logowaniu podmienia cookie w przeglądarce, ale nie unieważnia tokenu na serwerze. Stary token wysłany **w cookie i w nagłówku jednocześnie** przejdzie.
+- Ochrona i tak działa: obca strona nie odczyta cookie i nie ustawi nagłówka, więc nie złoży zgodnej pary.
+- Rotacja realnie chroni przed tym, że ktoś poznał token sprzed logowania i liczy, że będzie pasował do cookie po zalogowaniu (cookie ma już nowy token).
+- **Pułapka w teście:** „stary token w cookie i nagłówku → 403” nie przejdzie, przyjdzie 204. Poprawny scenariusz to ten z przeglądarki: **nowe cookie + stary nagłówek** → 403 `INVALID_CSRF_TOKEN`.
+- Inaczej działa `HttpSessionCsrfTokenRepository`: trzyma token w sesji, więc stary token jest odrzucany zawsze.
 
 ---
 

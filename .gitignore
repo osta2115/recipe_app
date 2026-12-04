@@ -37,3 +37,4 @@ reviews/
 
 ### Secrets ###
 .env
+cookies.txt
